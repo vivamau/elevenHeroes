@@ -111,6 +111,7 @@ struct LiveMatchView: View {
                                 paused = true
                                 showingSubstitution = true
                             }.gamePrimaryAction().controlSize(.small).disabled(elapsed >= 57)
+                                .padding(.top, 12)
                         }
                     }.frame(width: 250)
                     dashboardPanel("MATCH EVENTS", icon: "list.bullet") {
