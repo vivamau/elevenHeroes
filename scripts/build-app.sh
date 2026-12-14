@@ -15,12 +15,14 @@ cp db/countries.json "$APP/Contents/Resources/countries.json"
 cp db/db.sqlite "$APP/Contents/Resources/db.sqlite"
 cp db/player_profiles.json "$APP/Contents/Resources/player_profiles.json"
 cp db/human_male_names.txt db/halfling_surnames.txt "$APP/Contents/Resources/"
+scripts/build-icon.sh "$APP/Contents/Resources/ElevenHeroes.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>ElevenHeroes</string>
 <key>CFBundleIdentifier</key><string>com.elevenheroes.game</string>
+<key>CFBundleIconFile</key><string>ElevenHeroes.icns</string>
 <key>CFBundleName</key><string>Eleven Heroes</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

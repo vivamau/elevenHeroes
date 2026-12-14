@@ -14,6 +14,7 @@ Open `Package.swift` in Xcode, or run:
 swift run
 swift test
 ./scripts/build-app.sh
+./scripts/build-dmg.sh 0.1
 ```
 
 The app is locally ad-hoc signed. Public distribution requires your Apple Developer signing identity and notarization. The Intel executable is cross-compiled; runtime testing on an Intel Mac remains necessary.
