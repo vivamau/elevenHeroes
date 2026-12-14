@@ -26,6 +26,9 @@ extension ContentView {
                             Text(f.homeGoals.map { "\($0)  –  \(f.awayGoals ?? 0)" } ?? "vs").font(.system(.title3, design: .monospaced).bold()).frame(width: 85).padding(.vertical, 8).background(AppTheme.background, in: RoundedRectangle(cornerRadius: 6))
                             teamLink(f.away).frame(maxWidth: .infinity, alignment: .leading)
                         }.foregroundStyle(f.home == s.selectedClub || f.away == s.selectedClub ? AppTheme.accent : .primary)
+                        if let estimate = f.kickoffEstimate {
+                            DisclosureGroup("Match probabilities") { MatchEstimateView(estimate: estimate) }
+                        }
                         MatchAttendanceView(fixture: f, showRevenue: false)
                         FixtureFinanceView(fixture: f)
                     }

@@ -42,6 +42,7 @@ struct Fixture: Identifiable, Codable {
     var stadiumName: String? = nil
     var stadiumCapacity: Int? = nil
     var goalEvents: [GoalEvent]? = nil
+    var kickoffEstimate: MatchEstimate? = nil
     var scoreCalculations: [ScoreCalculation]? = nil
     var substitutions: [MatchSubstitution]? = nil
     var homeLineup: [Int]? = nil
@@ -147,6 +148,7 @@ struct Season: Codable {
             let simulator = MatchSimulator(parameters: matchParameters ?? .default)
             let calculation = simulator.simulateRecorded(context: context, rng: &rng)
             let (hg, ag) = (calculation.homeGoals, calculation.awayGoals)
+            fixtures[index].kickoffEstimate = simulator.kickoffEstimate(for: calculation, fixtureID: f.id, year: year)
             fixtures[index].scoreCalculations = [calculation]
             fixtures[index].homeGoals = hg; fixtures[index].awayGoals = ag
             let capacity = max(0, home.stadiumCapacity ?? 20_000)

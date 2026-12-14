@@ -35,6 +35,9 @@ domain model focused on state while making the rules reusable by future AI agent
 4. **Score sampling**
    - Goals are sampled with a Poisson process using the seeded RNG, capped by
      `maxGoals`.
+   - Each fixture also stores a kickoff outlook from 2,000 Monte Carlo trials using
+     those same rates and cap. Outcome frequencies and mean goals describe the
+     matchup before any live changes.
 
 ## Parametrization
 
@@ -61,6 +64,7 @@ alters the match engine parameters used for future fixtures.
 
 ## Determinism
 
-All randomness flows through the caller's `RandomNumberGenerator`, so simulations
+Official match randomness flows through the caller's `RandomNumberGenerator`, so simulations
 are reproducible given the same seed and inputs. This makes the engine suitable
-for AI training, evaluation, and replay.
+for AI training, evaluation, and replay. Monte Carlo trials use a separate
+stream seeded by season year and fixture ID.

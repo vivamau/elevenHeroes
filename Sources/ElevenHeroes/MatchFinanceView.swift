@@ -22,6 +22,7 @@ struct LatestMatchReportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             events.frame(maxWidth: .infinity, alignment: .leading)
+            if let estimate = fixture?.kickoffEstimate { MatchEstimateView(estimate: estimate) }
             finances
             if fixture != nil {
                 Button("Score calculations") { showingCalculations = true }.gamePrimaryAction()

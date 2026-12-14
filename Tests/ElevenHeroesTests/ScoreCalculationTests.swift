@@ -10,6 +10,7 @@ struct ScoreCalculationTests {
         var rng = SeasonTests.Seeded(state: 42)
         season.simulate(using: &rng)
         let fixture = try #require(season.fixtures.first { $0.round == 1 && ($0.home == season.selectedClub || $0.away == season.selectedClub) })
+        let estimate = try #require(fixture.kickoffEstimate)
         let initial = try #require(fixture.scoreCalculations?.first)
         for home in [true, false] {
             let draws = initial.draws.filter { $0.home == home }
@@ -32,8 +33,28 @@ struct ScoreCalculationTests {
             #expect(retained + added == (home ? updated.homeGoals : updated.awayGoals))
         }
         let decoded = try JSONDecoder().decode(Fixture.self, from: JSONEncoder().encode(updated))
+        #expect(decoded.kickoffEstimate == estimate)
         #expect(decoded.scoreCalculations?.last?.draws.map(\.value) == stage.draws.map(\.value))
         let legacy = try JSONDecoder().decode(Fixture.self, from: Data(#"{"id":1,"round":1,"home":1,"away":2}"#.utf8))
+        #expect(legacy.kickoffEstimate == nil)
         #expect(legacy.scoreCalculations == nil)
+    }
+
+    @Test func monteCarloMatchesKnownCappedPoissonDistribution() {
+        // At lambda = log(2), each team has a 50% chance of scoring at least once.
+        // With a one-goal cap, this gives 25% home wins, 50% draws and 25% away wins.
+        let team = ScoreCalculation.Team(base: log(2), venue: 0, strength: 0, form: 0, strategy: 0)
+        let stage = ScoreCalculation(afterMinute: 0, home: team, away: team,
+                                     mix: MatchSimulationParameters.default.strategyMix, maxGoals: 1)
+        let simulator = MatchSimulator()
+        let estimate = simulator.kickoffEstimate(for: stage, fixtureID: 4, year: 2026)
+        let n = Double(estimate.trials)
+        #expect(estimate.trials == 2_000)
+        #expect(abs(Double(estimate.homeWins) / n - 0.25) < 0.04)
+        #expect(abs(Double(estimate.awayWins) / n - 0.25) < 0.04)
+        #expect(abs(Double(estimate.draws) / n - 0.50) < 0.04)
+        #expect(abs(Double(estimate.homeGoals) / n - 0.50) < 0.04)
+        #expect(abs(Double(estimate.awayGoals) / n - 0.50) < 0.04)
+        #expect(estimate == simulator.kickoffEstimate(for: stage, fixtureID: 4, year: 2026))
     }
 }

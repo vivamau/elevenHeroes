@@ -114,21 +114,66 @@ struct MatchSimulator {
 
     func simulateRecorded<R: RandomNumberGenerator>(context: MatchSimulationContext, rng: inout R) -> ScoreCalculation {
         var result = calculation(context: context)
-        result.homeGoals = poisson(result.home.expected, maxGoals: parameters.maxGoals, rng: &rng, home: true, draws: &result.draws)
-        result.awayGoals = poisson(result.away.expected, maxGoals: parameters.maxGoals, rng: &rng, home: false, draws: &result.draws)
+        result.homeGoals = poisson(threshold: exp(-result.home.expected), maxGoals: result.maxGoals, rng: &rng) {
+            result.draws.append(.init(home: true, minute: nil, value: $0))
+        }
+        result.awayGoals = poisson(threshold: exp(-result.away.expected), maxGoals: result.maxGoals, rng: &rng) {
+            result.draws.append(.init(home: false, minute: nil, value: $0))
+        }
         return result
     }
 
-    private func poisson<R: RandomNumberGenerator>(_ lambda: Double, maxGoals: Int, rng: inout R, home: Bool, draws: inout [ScoreCalculation.Draw]) -> Int {
-        let limit = exp(-lambda)
+    func kickoffEstimate(for calculation: ScoreCalculation, fixtureID: Int, year: Int) -> MatchEstimate {
+        let trials = 2_000
+        let seed = UInt64(truncatingIfNeeded: year) << 32 | UInt64(UInt32(truncatingIfNeeded: fixtureID))
+        var rng = TrialGenerator(state: seed)
+        let homeThreshold = exp(-calculation.home.expected)
+        let awayThreshold = exp(-calculation.away.expected)
+        var homeWins = 0, awayWins = 0, homeGoals = 0, awayGoals = 0
+        for _ in 0..<trials {
+            let home = poisson(threshold: homeThreshold, maxGoals: calculation.maxGoals, rng: &rng)
+            let away = poisson(threshold: awayThreshold, maxGoals: calculation.maxGoals, rng: &rng)
+            if home > away { homeWins += 1 }
+            if away > home { awayWins += 1 }
+            homeGoals += home
+            awayGoals += away
+        }
+        return MatchEstimate(trials: trials, homeWins: homeWins, awayWins: awayWins,
+                             homeGoals: homeGoals, awayGoals: awayGoals)
+    }
+
+    private func poisson<R: RandomNumberGenerator>(threshold limit: Double, maxGoals: Int, rng: inout R,
+                                                    record: (Double) -> Void = { _ in }) -> Int {
         var product = 1.0
         var count = 0
         repeat {
             count += 1
             let draw = Double.random(in: 0.000001...1, using: &rng)
-            draws.append(.init(home: home, minute: nil, value: draw))
+            record(draw)
             product *= draw
         } while product > limit && count < maxGoals + 1
         return min(maxGoals, count - 1)
+    }
+}
+
+struct MatchEstimate: Codable, Equatable {
+    let trials: Int
+    let homeWins: Int
+    let awayWins: Int
+    let homeGoals: Int
+    let awayGoals: Int
+    var draws: Int { trials - homeWins - awayWins }
+}
+
+// SplitMix64 gives the trials their own reproducible stream without advancing the match RNG.
+private struct TrialGenerator: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9e3779b97f4a7c15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
+        value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
+        return value ^ (value >> 31)
     }
 }

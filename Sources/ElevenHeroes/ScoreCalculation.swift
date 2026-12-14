@@ -50,6 +50,7 @@ struct ScoreCalculationView: View {
             Text("\(homeName) \(fixture.homeGoals ?? 0) – \(fixture.awayGoals ?? 0) \(awayName)").font(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let estimate = fixture.kickoffEstimate { MatchEstimateView(estimate: estimate) }
                     Text("Expected goals describe scoring chances, not a rounded prediction. Random draws decide the score.")
                         .foregroundStyle(.secondary)
                     if let stages = fixture.scoreCalculations, !stages.isEmpty {
@@ -118,5 +119,25 @@ struct ScoreCalculationView: View {
 
     private func row(_ title: String, _ home: Double, _ away: Double) -> some View {
         GridRow { Text(title); Text(number(home)); Text(number(away)) }.monospacedDigit()
+    }
+}
+
+struct MatchEstimateView: View {
+    let estimate: MatchEstimate
+
+    private func percent(_ count: Int) -> String {
+        (Double(count) / Double(estimate.trials)).formatted(.percent.precision(.fractionLength(1)))
+    }
+
+    private func mean(_ total: Int) -> String {
+        (Double(total) / Double(estimate.trials)).formatted(.number.precision(.fractionLength(2)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Kickoff outlook · \(estimate.trials.formatted()) Monte Carlo trials").font(.subheadline.bold())
+            Text("Home win \(percent(estimate.homeWins)) · Draw \(percent(estimate.draws)) · Away win \(percent(estimate.awayWins))")
+            Text("Average goals · Home \(mean(estimate.homeGoals)) · Away \(mean(estimate.awayGoals))")
+        }.font(.callout).monospacedDigit().accessibilityElement(children: .combine)
     }
 }
