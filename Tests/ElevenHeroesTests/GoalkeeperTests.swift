@@ -9,10 +9,10 @@ struct GoalkeeperTests {
         var s = career()
         let keeper = s.clubs[0].players[0].id
         #expect(s.goalkeeperCount == 2)
-        #expect(!s.canSellPlayer(keeper))
+        #expect(!s.canSell(keeper))
         #expect(throws: (any Error).self) { try s.sellPlayer(keeper) }
         s.clubs[0].players.append(Footballer(id: 999, name: "Extra keeper", role: "GK", rating: 60))
-        #expect(s.canSellPlayer(keeper))
+        #expect(s.canSell(keeper))
         try s.sellPlayer(keeper)
         #expect(s.goalkeeperCount == 2)
     }

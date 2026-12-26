@@ -1,5 +1,4 @@
 import Foundation
-import CSQLite
 
 struct Footballer: Identifiable, Codable, Hashable {
     let id: Int
@@ -136,90 +135,113 @@ struct Season: Codable {
         }
         return first + first.enumerated().map { index, f in Fixture(id: first.count + index, round: f.round + ids.count - 1, home: f.away, away: f.home) }
     }
-    mutating func simulate<R: RandomNumberGenerator>(using rng: inout R) {
-        guard !finished, goalkeepersNeeded == 0, replacementsNeeded == 0, !clubs.flatMap(\.players).contains(where: { $0.age(in: year) >= 41 }) else { return }
+    /// Why a `simulate(using:)` call did not advance the season.
+    enum SeasonSimulationOutcome: Equatable {
+        /// Matches for the current round were simulated.
+        case simulated
+        /// Every fixture already has a result.
+        case alreadyFinished
+        /// A precondition blocks play; the message explains what the manager must do first.
+        case blocked(String)
+    }
+
+    /// Simulates the fixtures for the current round. Preconditions that block play are
+    /// reported through the result instead of silently doing nothing.
+    @discardableResult
+    mutating func simulate<R: RandomNumberGenerator>(using rng: inout R) -> SeasonSimulationOutcome {
+        if finished { return .alreadyFinished }
+        if goalkeepersNeeded > 0 { return .blocked("Buy enough goalkeepers to have at least two in your squad before playing.") }
+        if replacementsNeeded > 0 { return .blocked("Buy replacements for your retired players in Market before playing.") }
+        if clubs.flatMap(\.players).contains(where: { $0.age(in: year) >= 41 }) { return .blocked("This career contains players aged 41 or older. Start the next season to retire them.") }
         commentary = []
         for index in fixtures.indices where fixtures[index].round == round && fixtures[index].homeGoals == nil {
             let f = fixtures[index]
             guard let home = clubs.first(where: { $0.id == f.home }), let away = clubs.first(where: { $0.id == f.away }) else { continue }
 
-            let involved = home.id == selectedClub || away.id == selectedClub
             let context = MatchSimulationContext(home: home, away: away, selectedClub: selectedClub, lineup: lineup, tactic: tactic, round: round, fixtures: fixtures, year: year)
             let simulator = MatchSimulator(parameters: matchParameters ?? .default)
             let calculation = simulator.simulateRecorded(context: context, rng: &rng)
-            let (hg, ag) = (calculation.homeGoals, calculation.awayGoals)
             fixtures[index].kickoffEstimate = simulator.kickoffEstimate(for: calculation, fixtureID: f.id, year: year)
             fixtures[index].scoreCalculations = [calculation]
-            fixtures[index].homeGoals = hg; fixtures[index].awayGoals = ag
-            let capacity = max(0, home.stadiumCapacity ?? 20_000)
-            fixtures[index].stadiumCapacity = capacity
-            fixtures[index].stadiumName = home.stadiumName ?? "\(home.name) Stadium"
-            fixtures[index].attendance = Int((Double(capacity) * Double.random(in: 0.55...1.0, using: &rng)).rounded())
-            let revenue = (fixtures[index].attendance ?? 0) * (home.id == selectedClub ? homeTicketPrice : 10)
-            fixtures[index].ticketRevenue = revenue
-            // Credits are settled once per involved match, after both revenue and wages are known.
-            var events: [(Int, String)] = []
-            var recorded: [GoalEvent] = []
-            for (club, count) in [(home,hg),(away,ag)] {
-                let squad = club.id == selectedClub ? club.players.filter { lineup.contains($0.id) } : Array(club.players.sorted { $0.rating > $1.rating }.prefix(11))
-                for _ in 0..<count {
-                    let minute = Int.random(in: 1...90, using: &rng)
-                    let scorer = simulator.scorer(from: squad, rng: &rng)
-                    let assistant = Bool.random(using: &rng) ? squad.filter { $0.id != scorer?.id }.randomElement(using: &rng) : nil
-                    let description = GoalCommentary.describe(scorer: scorer?.name ?? club.name,
-                                                              assist: assistant?.name, variation: minute + recorded.count)
-                    recorded.append(GoalEvent(clubID: club.id, clubName: club.name, scorerID: scorer?.id, scorerName: scorer?.name,
-                                              assistID: assistant?.id, assistName: assistant?.name, minute: minute, goalDescription: description))
-                    events.append((minute, "\(minute)′  GOAL · \(scorer?.name ?? club.name) — \(club.name)\n\(description)"))
-                    if let assistant { events.append((minute, "    assist · \(assistant.name)")) }
-                }
-            }
-            fixtures[index].goalEvents = recorded
-            let homeStarters = home.id == selectedClub ? lineup : Array(home.players.sorted { $0.rating > $1.rating }.prefix(11).map(\.id))
-            let awayStarters = away.id == selectedClub ? lineup : Array(away.players.sorted { $0.rating > $1.rating }.prefix(11).map(\.id))
-            func aiSubs(for club: Club, starters: [Int]) -> [Int] {
-                var result: [Int] = []
-                let remaining = club.players.filter { !starters.contains($0.id) }
-                if let goalkeeper = remaining.filter({ $0.role == "GK" }).sorted(by: { $0.rating > $1.rating }).first {
-                    result.append(goalkeeper.id)
-                }
-                result += remaining.filter { $0.role != "GK" && !result.contains($0.id) }
-                    .sorted { $0.rating > $1.rating }
-                    .prefix(4)
-                    .map(\.id)
-                if result.count < 5 {
-                    result += remaining.filter { !result.contains($0.id) }
-                        .sorted { $0.rating > $1.rating }
-                        .prefix(5 - result.count)
-                        .map(\.id)
-                }
-                return result
-            }
-            let homeSubs = home.id == selectedClub ? Array(substitutes.prefix(5)) : aiSubs(for: home, starters: homeStarters)
-            let awaySubs = away.id == selectedClub ? Array(substitutes.prefix(5)) : aiSubs(for: away, starters: awayStarters)
-            fixtures[index].homeLineup = homeStarters
-            fixtures[index].awayLineup = awayStarters
-            fixtures[index].homeSubstitutes = homeSubs
-            fixtures[index].awaySubstitutes = awaySubs
-            var homePassMap: [Int: Int] = [:]
-            for id in homeStarters { homePassMap[id] = Int.random(in: 18...72, using: &rng) }
-            for id in homeSubs { homePassMap[id] = Int.random(in: 0...14, using: &rng) }
-            var awayPassMap: [Int: Int] = [:]
-            for id in awayStarters { awayPassMap[id] = Int.random(in: 18...72, using: &rng) }
-            for id in awaySubs { awayPassMap[id] = Int.random(in: 0...14, using: &rng) }
-            fixtures[index].homePasses = homePassMap
-            fixtures[index].awayPasses = awayPassMap
+            fixtures[index].homeGoals = calculation.homeGoals
+            fixtures[index].awayGoals = calculation.awayGoals
+            // Order matters for reproducibility: attendance, then goals, then lineups/passes.
+            let revenue = recordAttendance(index: index, home: home, rng: &rng)
+            let events = recordGoalEvents(index: index, home: home, away: away, homeGoals: calculation.homeGoals, awayGoals: calculation.awayGoals, simulator: simulator, rng: &rng)
+            recordLineupsAndPasses(index: index, home: home, away: away, rng: &rng)
             fixtures[index].homeWages = home.weeklyWages
             fixtures[index].awayWages = away.weeklyWages
-            if involved {
-                let wages = home.id == selectedClub ? home.weeklyWages : away.weeklyWages
-                let income = home.id == selectedClub ? revenue : 0
-                creditBalance = credits + income - wages
-                commentary = ["Kick-off · \(home.name) v \(away.name)"] + events.sorted { $0.0 < $1.0 }.map(\.1) + ["Full time · \(home.name) \(hg) – \(ag) \(away.name)", "Weekly wages · \(wages.formatted()) credits paid for the full squad"]
+            if home.id == selectedClub || away.id == selectedClub {
+                settleMatchEconomy(index: index, home: home, away: away, homeGoals: calculation.homeGoals, awayGoals: calculation.awayGoals, revenue: revenue, events: events)
             }
         }
         if commentary.isEmpty { commentary = ["Your club had a bye this round. The other fixtures have been played."] }
         round += 1
+        return .simulated
+    }
+
+    /// Records the stadium, attendance and ticket revenue for one fixture,
+    /// returning the revenue the economy step needs.
+    private mutating func recordAttendance<R: RandomNumberGenerator>(index: Int, home: Club, rng: inout R) -> Int {
+        let capacity = max(0, home.stadiumCapacity ?? 20_000)
+        fixtures[index].stadiumCapacity = capacity
+        fixtures[index].stadiumName = home.stadiumName ?? "\(home.name) Stadium"
+        let attendance = Int((Double(capacity) * Double.random(in: 0.55...1.0, using: &rng)).rounded())
+        fixtures[index].attendance = attendance
+        let revenue = attendance * (home.id == selectedClub ? homeTicketPrice : 10)
+        fixtures[index].ticketRevenue = revenue
+        return revenue
+    }
+
+    /// Records who scored, when, and the commentary lines for one fixture.
+    private mutating func recordGoalEvents<R: RandomNumberGenerator>(index: Int, home: Club, away: Club, homeGoals: Int, awayGoals: Int, simulator: MatchSimulator, rng: inout R) -> [(Int, String)] {
+        var events: [(Int, String)] = []
+        var recorded: [GoalEvent] = []
+        for (club, count) in [(home, homeGoals), (away, awayGoals)] {
+            let squad = club.id == selectedClub ? club.players.filter { lineup.contains($0.id) } : Array(club.players.sorted { $0.rating > $1.rating }.prefix(11))
+            for _ in 0..<count {
+                let minute = Int.random(in: 1...90, using: &rng)
+                let scorer = simulator.scorer(from: squad, rng: &rng)
+                let assistant = Bool.random(using: &rng) ? squad.filter { $0.id != scorer?.id }.randomElement(using: &rng) : nil
+                let description = GoalCommentary.describe(scorer: scorer?.name ?? club.name,
+                                                          assist: assistant?.name, variation: minute + recorded.count)
+                recorded.append(GoalEvent(clubID: club.id, clubName: club.name, scorerID: scorer?.id, scorerName: scorer?.name,
+                                          assistID: assistant?.id, assistName: assistant?.name, minute: minute, goalDescription: description))
+                events.append((minute, "\(minute)′  GOAL · \(scorer?.name ?? club.name) — \(club.name)\n\(description)"))
+                if let assistant { events.append((minute, "    assist · \(assistant.name)")) }
+            }
+        }
+        fixtures[index].goalEvents = recorded
+        return events
+    }
+
+    /// Records both lineups, benches and pass maps for one fixture.
+    private mutating func recordLineupsAndPasses<R: RandomNumberGenerator>(index: Int, home: Club, away: Club, rng: inout R) {
+        let homeStarters = home.id == selectedClub ? lineup : Array(home.players.sorted { $0.rating > $1.rating }.prefix(11).map(\.id))
+        let awayStarters = away.id == selectedClub ? lineup : Array(away.players.sorted { $0.rating > $1.rating }.prefix(11).map(\.id))
+        let homeSubs = home.id == selectedClub ? Array(substitutes.prefix(5)) : SquadSelection.substitutes(from: home.players, excluding: homeStarters)
+        let awaySubs = away.id == selectedClub ? Array(substitutes.prefix(5)) : SquadSelection.substitutes(from: away.players, excluding: awayStarters)
+        fixtures[index].homeLineup = homeStarters
+        fixtures[index].awayLineup = awayStarters
+        fixtures[index].homeSubstitutes = homeSubs
+        fixtures[index].awaySubstitutes = awaySubs
+        var homePassMap: [Int: Int] = [:]
+        for id in homeStarters { homePassMap[id] = Int.random(in: 18...72, using: &rng) }
+        for id in homeSubs { homePassMap[id] = Int.random(in: 0...14, using: &rng) }
+        var awayPassMap: [Int: Int] = [:]
+        for id in awayStarters { awayPassMap[id] = Int.random(in: 18...72, using: &rng) }
+        for id in awaySubs { awayPassMap[id] = Int.random(in: 0...14, using: &rng) }
+        fixtures[index].homePasses = homePassMap
+        fixtures[index].awayPasses = awayPassMap
+    }
+
+    /// Settles credits and writes the match commentary for a fixture involving
+    /// the user's club. Revenue and wages are known by the time this runs.
+    private mutating func settleMatchEconomy(index: Int, home: Club, away: Club, homeGoals: Int, awayGoals: Int, revenue: Int, events: [(Int, String)]) {
+        let wages = home.id == selectedClub ? home.weeklyWages : away.weeklyWages
+        let income = home.id == selectedClub ? revenue : 0
+        creditBalance = credits + income - wages
+        commentary = ["Kick-off · \(home.name) v \(away.name)"] + events.sorted { $0.0 < $1.0 }.map(\.1) + ["Full time · \(home.name) \(homeGoals) – \(awayGoals) \(away.name)", "Weekly wages · \(wages.formatted()) credits paid for the full squad"]
     }
 }
 
@@ -237,48 +259,40 @@ enum Database {
     }
 
     static func load(_ url: URL) throws -> [Club] {
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            if let db { sqlite3_close(db) }; throw NSError(domain: "Database", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cannot open the football database."])
-        }
-        defer { sqlite3_close(db) }
-        func rows(_ sql: String, _ params: [String] = []) throws -> [[String]] {
-            var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw NSError(domain: "Database", code: 2, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))]) }
-            defer { sqlite3_finalize(statement) }
-            for (index, value) in params.enumerated() {
-                let bindResult = value.withCString { sqlite3_bind_text(statement, Int32(index + 1), $0, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) }
-                guard bindResult == SQLITE_OK else { throw NSError(domain: "Database", code: 3, userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(db))]) }
-            }
-            var result: [[String]] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
-                result.append((0..<sqlite3_column_count(statement)).map { i in sqlite3_column_text(statement,i).map { String(cString: $0) } ?? "" })
-            }
-            return result
-        }
-        let profiles = try FootballDatabase(url: url).playerProfiles()
-        let values = try FootballDatabase(url: url).playerValues()
-        let histories = try FootballDatabase(url: url).playerValueHistories()
-        let hasStadiumLinks = !(try rows("SELECT name FROM sqlite_master WHERE type='table' AND name='stadium_team'")).isEmpty
-        let stadiumRows = hasStadiumLinks ? try rows("SELECT st.team_id,s.stadium_name,s.stadium_seats + COALESCE((SELECT SUM(si.stadium_impr_add_seats) FROM stadium_improvement si WHERE si.stadium_id=s.id),0) FROM stadium_team st JOIN stadium s ON s.id=st.stadium_id ORDER BY st.id") : []
-        let contractRows = try? rows("SELECT player_id, player_contract_end_date FROM player_contract")
+        let db = try FootballDatabase(url: url)
+        let profiles = try db.playerProfiles()
+        let values = try db.playerValues()
+        let histories = try db.playerValueHistories()
+        let hasStadiumLinks = !(try db.rows("SELECT name FROM sqlite_master WHERE type='table' AND name='stadium_team'")).isEmpty
+        let stadiumRows = hasStadiumLinks ? try db.rows("SELECT st.team_id,s.stadium_name,s.stadium_seats + COALESCE((SELECT SUM(si.stadium_impr_add_seats) FROM stadium_improvement si WHERE si.stadium_id=s.id),0) AS seats FROM stadium_team st JOIN stadium s ON s.id=st.stadium_id ORDER BY st.id") : []
+        // The contract table only exists after the writable migration runs, so its absence is expected.
+        let contractRows = try? db.rows("SELECT player_id, player_contract_end_date FROM player_contract")
         let contractEnds = Dictionary((contractRows ?? []).compactMap { row -> (Int, Int)? in
-            guard row.count >= 2, let pid = Int(row[0]), let end = Int(row[1]) else { return nil }
+            guard let pid = Int(row["player_id"] ?? ""), let end = Int(row["player_contract_end_date"] ?? "") else { return nil }
             return (pid, end)
         }, uniquingKeysWith: { max($0, $1) })
-        let teamColumns = try rows("PRAGMA table_info(team)").map { $0[1] }
+        let teamColumns = try db.rows("PRAGMA table_info(team)").map { $0["name"] ?? "" }
         let primaryColumn = teamColumns.contains("team_color_primary") ? "t.team_color_primary" : "NULL"
         let secondaryColumn = teamColumns.contains("team_color_secondary") ? "t.team_color_secondary" : "NULL"
-        let teams = try rows("SELECT t.id,t.team_name,COALESCE(c.city_name,''),COALESCE(\(primaryColumn),''),COALESCE(\(secondaryColumn),'') FROM team t LEFT JOIN city c ON c.id=t.city_id ORDER BY t.id")
-        return try teams.map { t in
-            let id = Int(t[0]) ?? 0
-            let players = try rows("SELECT DISTINCT p.id,p.player_name || ' ' || p.player_lastname,COALESCE((s.player_skills_phys_pace+s.player_skills_phys_stamina+s.player_skills_phys_strength)/3.0,10) FROM player p JOIN team_players tp ON tp.player_id=p.id LEFT JOIN player_skills_physical s ON s.player_id=p.id WHERE tp.team_id=? ORDER BY p.id", [String(id)])
-            let stadium = stadiumRows.last { $0[0] == String(id) }
-            return Club(id: id, name: t[1], city: t[2], players: players.enumerated().map { i,p in
-                Footballer(id: Int(p[0]) ?? i, name: p[1], role: profiles[Int(p[0]) ?? 0]?.values["position_name"].map { position in
+        let teams = try db.rows("SELECT t.id,t.team_name,COALESCE(c.city_name,'') AS city_name,COALESCE(\(primaryColumn),'') AS team_color_primary,COALESCE(\(secondaryColumn),'') AS team_color_secondary FROM team t LEFT JOIN city c ON c.id=t.city_id ORDER BY t.id")
+        return try teams.enumerated().map { teamIndex, teamRow in
+            guard let id = Int(teamRow["id"] ?? "") else { throw DatabaseIssue(message: "Team row \(teamIndex) is missing its id.") }
+            let playerRows = try db.rows("SELECT DISTINCT p.id,p.player_name || ' ' || p.player_lastname AS player_name,COALESCE((s.player_skills_phys_pace+s.player_skills_phys_stamina+s.player_skills_phys_strength)/3.0,10) AS rating FROM player p JOIN team_players tp ON tp.player_id=p.id LEFT JOIN player_skills_physical s ON s.player_id=p.id WHERE tp.team_id=? ORDER BY p.id", [String(id)])
+            let players = playerRows.enumerated().compactMap { playerIndex, row -> Footballer? in
+                // Skip rows without a usable id instead of silently reading player 0.
+                guard let playerID = Int(row["id"] ?? "") else { return nil }
+                let profile = profiles[playerID]
+                let role = profile?.values["position_name"].map { position in
                     if position == "GK" { return "GK" }; if position.hasPrefix("D") { return "DEF" }; if position.hasPrefix("M") { return "MID" }; if position.hasPrefix("A") { return "FWD" }; return position
-                } ?? role(i), rating: min(99,max(1,Int((Double(p[2]) ?? 10) * 5))), profile: profiles[Int(p[0]) ?? 0], marketValue: values[Int(p[0]) ?? 0], valueHistory: histories[Int(p[0]) ?? 0], contractEndDate: contractEnds[Int(p[0]) ?? 0])
-            }, teamColorPrimary: t[3], teamColorSecondary: t[4], stadiumName: stadium?[1], stadiumCapacity: stadium.flatMap { Int($0[2]) }.map { max(0, $0) })
+                } ?? role(playerIndex)
+                let rating = min(99, max(1, Int((Double(row["rating"] ?? "") ?? 10) * 5)))
+                return Footballer(id: playerID, name: row["player_name"] ?? "", role: role, rating: rating,
+                                  profile: profile, marketValue: values[playerID], valueHistory: histories[playerID], contractEndDate: contractEnds[playerID])
+            }
+            let stadium = stadiumRows.last { $0["team_id"] == String(id) }
+            return Club(id: id, name: teamRow["team_name"] ?? "", city: teamRow["city_name"] ?? "", players: players,
+                        teamColorPrimary: teamRow["team_color_primary"], teamColorSecondary: teamRow["team_color_secondary"],
+                        stadiumName: stadium?["stadium_name"], stadiumCapacity: stadium.flatMap { Int($0["seats"] ?? "") }.map { max(0, $0) })
         }
     }
     static func role(_ index: Int) -> String { index < 2 ? "GK" : index < 8 ? "DEF" : index < 14 ? "MID" : "FWD" }

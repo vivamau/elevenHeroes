@@ -18,7 +18,7 @@ struct NavigationTests {
         _ = try FootballDatabase(url: store.databaseURL, writable: true).generate(.team, count: 2)
         store.returnToMainPage()
         #expect(!store.managingDatabase)
-        #expect(store.screen == "Overview")
+        #expect(store.screen == .overview)
         #expect(store.databaseClubs.count == 2)
         #expect(store.season?.round == round)
         #expect(store.season?.lineup == lineup)

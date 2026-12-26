@@ -98,8 +98,10 @@ extension Season {
         let id = min(0, usedIDs.min() ?? 0) - 1
         let clubID = youthMarketClubID ?? (min(0, (clubs.map(\.id) + (marketPlayers ?? []).compactMap(\.clubID)).min() ?? 0) - 1)
         youthMarketClubID = clubID
-        let first = ["Alex", "Luca", "Noah", "Leo", "Mateo", "Theo"].randomElement()!
-        let last = ["Silva", "Morgan", "Rossi", "Clarke", "Costa", "Martin"].randomElement()!
+        let firstNames = ["Alex", "Luca", "Noah", "Leo", "Mateo", "Theo"]
+        let lastNames = ["Silva", "Morgan", "Rossi", "Clarke", "Costa", "Martin"]
+        let first = firstNames[Int.random(in: firstNames.indices)]
+        let last = lastNames[Int.random(in: lastNames.indices)]
         var player = Footballer(id: id, name: "\(first) \(last)", role: role, rating: Int.random(in: 50...75), careerAge: Int.random(in: 18...23), marketValue: Int.random(in: 1...100))
         player.recordValue(teamID: clubID, teamName: "Development FC", event: "Entered transfer market", matchweek: 1, seasonYear: year)
         let listing = MarketPlayer(player: player, clubID: clubID, clubName: "Development FC")

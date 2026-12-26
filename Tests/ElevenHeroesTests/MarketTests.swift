@@ -23,7 +23,7 @@ struct MarketTests {
         #expect(career.credits == balance)
         for _ in 0..<3 { try career.sellPlayer(career.clubs[0].players.last!.id) }
         #expect(career.squadCount == 16)
-        #expect(!career.canSellPlayer)
+        #expect(!career.isSquadSellable)
         let remainingBalance = career.credits
         #expect(throws: (any Error).self) { try career.sellPlayer(career.clubs[0].players[0].id) }
         #expect(career.squadCount == 16)

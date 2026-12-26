@@ -39,7 +39,7 @@ extension ContentView {
                     if s.goalkeepersNeeded > 0 {
                         card("Goalkeeper cover") {
                             Text("Your squad needs \(s.goalkeepersNeeded) more goalkeeper(s). Every team must have at least two.")
-                            Button("Buy a goalkeeper in Market") { store.screen = "Market" }.gamePrimaryAction()
+                            Button("Buy a goalkeeper in Market") { store.screen = .market }.gamePrimaryAction()
                         }
                     }
                     if s.replacementsNeeded > 0 {
@@ -48,7 +48,7 @@ extension ContentView {
                             ForEach((s.retiredPlayers ?? []).filter { $0.clubID == s.selectedClub && $0.year == s.year }) { record in
                                 PlayerNameLink(id: record.id, name: record.player.name, career: s, player: record.player, teamName: "Retired · \(String(record.year))")
                             }
-                            Button("Find replacements in Market") { store.screen = "Market" }
+                            Button("Find replacements in Market") { store.screen = .market }
                                 .gamePrimaryAction()
                         }
                     }
@@ -60,7 +60,7 @@ extension ContentView {
                                 PlayerNameLink(id: player.id, name: player.name, career: s, player: player, teamName: "Contract until \(player.contractEndDate ?? s.year)")
                                     .foregroundStyle(.orange)
                             }
-                            Button("Review in Squad") { store.screen = "Squad" }.gamePrimaryAction()
+                            Button("Review in Squad") { store.screen = .squad }.gamePrimaryAction()
                         }
                     }
                     card("Manager's notebook") {
@@ -80,7 +80,7 @@ extension ContentView {
                                 .monospacedDigit().foregroundStyle(.secondary)
                         }.font(.callout)
                     }
-                    Button("Edit season strategy", systemImage: "slider.horizontal.3") { store.screen = "Training" }
+                    Button("Edit season strategy", systemImage: "slider.horizontal.3") { store.screen = .training }
                         .gamePrimaryAction()
                     Text("Your starting XI determines team strength. The strategy mix shapes chances at both ends.").font(.caption).foregroundStyle(.secondary)
                 }.frame(width: 340)

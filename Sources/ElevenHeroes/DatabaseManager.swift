@@ -96,7 +96,8 @@ struct RecordDraft {
         }
         return kind == .player ? PlayerAttributes.validation(values) : nil
     }
-    static var dateFormatter: DateFormatter {
+    /// Shared formatter; DateFormatter is safe to reuse for formatting on any thread.
+    static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -104,7 +105,7 @@ struct RecordDraft {
         formatter.dateFormat = "yyyyMMdd"
         formatter.isLenient = false
         return formatter
-    }
+    }()
 }
 
 /// Short-lived SQLite connections keep backup, reading and atomic writes independent of view lifetime.
@@ -114,7 +115,7 @@ final class FootballDatabase {
         let flags = writable ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY
         guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else {
             let detail = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "SQLite could not create a connection."
-            if let handle { sqlite3_close(handle) }; handle = nil
+            if let handle { sqlite3_close_v2(handle) }; handle = nil
             throw DatabaseIssue(message: "Cannot open \(url.path). \(detail)")
         }
         sqlite3_busy_timeout(handle, 3000)
@@ -292,7 +293,7 @@ final class FootballDatabase {
             try? execute("ROLLBACK TO position_schema"); try? execute("RELEASE position_schema"); throw error
         }
     }
-    deinit { sqlite3_close(handle) }
+    deinit { sqlite3_close_v2(handle) }
     private func issue() -> DatabaseIssue {
         DatabaseIssue(message: String(cString: sqlite3_errmsg(handle)))
     }
@@ -489,10 +490,10 @@ final class FootballDatabase {
         let input = try FootballDatabase(url: source)
         var output: OpaquePointer?
         guard sqlite3_open(destination.path, &output) == SQLITE_OK else {
-            if let output { sqlite3_close(output) }
+            if let output { sqlite3_close_v2(output) }
             throw DatabaseIssue(message: "Cannot create the working database.")
         }
-        defer { sqlite3_close(output) }
+        defer { sqlite3_close_v2(output) }
         guard let backup = sqlite3_backup_init(output, "main", input.handle, "main") else { throw DatabaseIssue(message: "Cannot copy the selected database.") }
         let result = sqlite3_backup_step(backup, -1)
         let finish = sqlite3_backup_finish(backup)
@@ -571,7 +572,8 @@ extension FootballDatabase {
         }
         func newCity() throws -> Int {
             let parent = try country()
-            return try create(.city, ["city_name": uniqueName(.city, "Sample " + ["Oakbridge", "Westhaven", "Riverton", "Ashford"].randomElement()!), "country_id": "\(parent)"])
+            let names = ["Oakbridge", "Westhaven", "Riverton", "Ashford"]
+            return try create(.city, ["city_name": uniqueName(.city, "Sample " + names[Int.random(in: names.indices)]), "country_id": "\(parent)"])
         }
         func city() throws -> Int {
             if let id = cache[.city]?.randomElement()?.id { return id }

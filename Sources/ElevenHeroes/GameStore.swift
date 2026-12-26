@@ -2,11 +2,36 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Foundation
 
+/// The main screens of the game, in sidebar order.
+enum Screen: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case squad = "Squad"
+    case market = "Market"
+    case matchCentre = "Match Centre"
+    case leagueTable = "League Table"
+    case stadium = "Stadium"
+    case training = "Training"
+
+    var id: String { rawValue }
+    var title: String { rawValue }
+    var icon: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .squad: "person.3"
+        case .market: "arrow.left.arrow.right"
+        case .matchCentre: "sportscourt"
+        case .leagueTable: "list.number"
+        case .stadium: "building.2"
+        case .training: "figure.run"
+        }
+    }
+}
+
 @MainActor @Observable final class GameStore {
     var season: Season?
     var liveMatch: MatchPlayback?
     var error: String?
-    var screen = "Overview"
+    var screen = Screen.overview
     var available: [Club] = []
     var databaseClubs: [Club] = []
     var isDemo = false
@@ -15,44 +40,34 @@ import Foundation
     var managingDatabase = false
     var databaseURL: URL { saveURL.deletingLastPathComponent().appending(path: "db.sqlite") }
     let saveURL: URL
-    init(saveURL: URL = URL.applicationSupportDirectory.appending(path: "ElevenHeroes/season.json")) {
+    /// Designated initializer: takes startup results that may already have been
+    /// computed off the main actor (see `bootstrap()`), so the window can appear
+    /// immediately while the heavy work runs in the background.
+    init(saveURL: URL, startup: Startup.Result) {
         self.saveURL = saveURL
-        if FileManager.default.fileExists(atPath: saveURL.path) {
-            do {
-                var loaded = try JSONDecoder().decode(Season.self, from: Data(contentsOf: saveURL))
-                loaded.prepareCalendar()
-                loaded.migrateSchema()
-                let neededGoalkeepers = loaded.clubs.contains { $0.players.filter { $0.role == "GK" }.count < 2 }
-                let previousRetirements = loaded.retiredPlayers?.count ?? 0
-                loaded.retireIneligiblePlayers()
-                if (loaded.retiredPlayers?.count ?? 0) != previousRetirements || neededGoalkeepers {
-                    try JSONEncoder().encode(loaded).write(to: saveURL, options: .atomic)
-                }
-                season = loaded
-            }
-            catch { self.error = "Your saved season could not be read. \(error.localizedDescription)" }
-        }
-        prepareDatabase()
-        if season?.demo == false, let count = season?.clubs.count {
-            for index in 0..<count where season?.clubs[index].stadiumCapacity == nil {
-                if let club = databaseClubs.first(where: { $0.id == season?.clubs[index].id }) {
-                    season?.clubs[index].stadiumName = club.stadiumName
-                    season?.clubs[index].stadiumCapacity = club.stadiumCapacity
-                }
-            }
-        }
+        season = startup.season
+        databaseClubs = startup.databaseClubs
+        error = startup.error
+    }
+    /// Synchronous convenience initializer: performs all launch work right away
+    /// on the calling thread. Used by tests and anything that needs a ready
+    /// store without awaiting; the app uses `bootstrap()` instead.
+    convenience init(saveURL: URL = URL.applicationSupportDirectory.appending(path: "ElevenHeroes/season.json")) {
+        self.init(saveURL: saveURL, startup: Startup.load(saveURL: saveURL))
+    }
+    /// Cold-launch entry point for the app: runs the blocking startup work
+    /// (save decode, database install and load) on a background thread, then
+    /// hands the finished store to the main actor.
+    @MainActor static func bootstrap(saveURL: URL = URL.applicationSupportDirectory.appending(path: "ElevenHeroes/season.json")) async -> GameStore {
+        let result = await Task.detached(priority: .userInitiated) {
+            Startup.load(saveURL: saveURL)
+        }.value
+        return GameStore(saveURL: saveURL, startup: result)
     }
     @discardableResult
     func prepareDatabase() -> Bool {
         do {
-            if !FileManager.default.fileExists(atPath: databaseURL.path) {
-                let legacy = databaseURL.deletingLastPathComponent().appending(path: "football.sqlite")
-                let source = FileManager.default.fileExists(atPath: legacy.path) ? legacy : try Database.seedURL()
-                try FootballDatabase.install(from: source, to: databaseURL)
-            }
-            // Verify read/write access before allowing the editor to open.
-            try FootballDatabase(url: databaseURL, writable: true).synchronizeCountries()
-            databaseClubs = try Database.load(databaseURL)
+            databaseClubs = try Startup.prepareDatabase(at: databaseURL)
             return true
         } catch {
             self.error = "Database setup failed. \(error.localizedDescription)"
@@ -64,7 +79,7 @@ import Foundation
     }
     func returnToMainPage() {
         refreshDatabase()
-        screen = "Overview"
+        screen = .overview
         managingDatabase = false
         if !isDemo { available = [] }
     }
@@ -132,7 +147,7 @@ import Foundation
         let currentYear = next.year
         for clubIndex in next.clubs.indices {
             for playerIndex in next.clubs[clubIndex].players.indices where next.clubs[clubIndex].players[playerIndex].contractEndDate == nil {
-                next.clubs[clubIndex].players[playerIndex].contractEndDate = currentYear + [2, 3].randomElement()!
+                next.clubs[clubIndex].players[playerIndex].contractEndDate = currentYear + (Bool.random() ? 2 : 3)
             }
         }
         var economyRNG = SystemRandomNumberGenerator()
@@ -146,34 +161,14 @@ import Foundation
             }
         }
         season = next
-        autoPick(); save(); screen = "Overview"
+        autoPick(); save(); screen = .overview
         return true
     }
     func autoPick() {
         guard let s = season, let club = s.clubs.first(where: { $0.id == s.selectedClub }) else { return }
-        var picked: [Int] = []
-        for (role,count) in [("GK",1),("DEF",4),("MID",4),("FWD",2)] {
-            picked += club.players.filter { $0.role == role }.sorted { $0.rating > $1.rating }.prefix(count).map(\.id)
-        }
-        if picked.count < 11 { picked += club.players.filter { !picked.contains($0.id) }.sorted { $0.rating > $1.rating }.prefix(11-picked.count).map(\.id) }
-        // Pick at most 5 substitutes: one goalkeeper plus four outfield players.
-        var subs: [Int] = []
-        let remaining = club.players.filter { !picked.contains($0.id) }
-        if let goalkeeper = remaining.filter({ $0.role == "GK" }).sorted(by: { $0.rating > $1.rating }).first {
-            subs.append(goalkeeper.id)
-        }
-        subs += remaining.filter { $0.role != "GK" && !subs.contains($0.id) }
-            .sorted { $0.rating > $1.rating }
-            .prefix(4)
-            .map(\.id)
-        if subs.count < 5 {
-            subs += remaining.filter { !picked.contains($0.id) && !subs.contains($0.id) }
-                .sorted { $0.rating > $1.rating }
-                .prefix(5 - subs.count)
-                .map(\.id)
-        }
+        let picked = SquadSelection.starters(from: club)
         season?.lineup = picked
-        season?.substitutes = subs
+        season?.substitutes = SquadSelection.substitutes(from: club.players, excluding: picked)
         save()
     }
     func toggle(_ id: Int) {
@@ -186,18 +181,16 @@ import Foundation
         guard var updated = season else { return }
         do {
             try updated.startNextSeason(ticketPrice: ticketPrice, matchParameters: matchParameters)
-            try JSONEncoder().encode(updated).write(to: saveURL, options: .atomic)
-            season = updated
-            screen = "Overview"
-        } catch { self.error = "Could not start next season: \(error.localizedDescription)" }
+        } catch {
+            self.error = "Could not start next season: \(error.localizedDescription)"
+            return
+        }
+        guard persist(updated, to: saveURL) else { return }
+        season = updated
+        screen = .overview
     }
     func play() {
         guard liveMatch == nil else { return }
-        guard season?.goalkeepersNeeded == 0 else { error = "Buy enough goalkeepers to have at least two in your squad before playing."; return }
-        guard season?.replacementsNeeded == 0 else { error = "Buy replacements for your retired players in Market before playing."; return }
-        guard !(season?.clubs.flatMap(\.players).contains { $0.age(in: season?.year ?? 2026) >= 41 } ?? false) else {
-            error = "This career contains players aged 41 or older. Start the next season to retire them."; return
-        }
         guard season?.lineup.count == 11 else { error = "Select exactly 11 players before playing."; return }
         if let clubs = season?.clubs {
             for index in clubs.indices {
@@ -207,15 +200,17 @@ import Foundation
             }
         }
         let previousRound = season?.round
-        var rng = SystemRandomNumberGenerator(); season?.simulate(using: &rng)
+        var rng = SystemRandomNumberGenerator()
+        let outcome = season?.simulate(using: &rng) ?? .blocked("There is no active season.")
+        if case let .blocked(reason) = outcome { error = reason; return }
         if season?.round != previousRound { season?.generateIncomingOffers(using: &rng) }
-        save(); screen = "Match Centre"
+        save(); screen = .matchCentre
         if let season, season.round != previousRound,
            let fixture = season.fixtures.first(where: {
                $0.round == previousRound && ($0.home == season.selectedClub || $0.away == season.selectedClub)
-           }) {
-            let homeClub = season.clubs.first { $0.id == fixture.home }!
-            let awayClub = season.clubs.first { $0.id == fixture.away }!
+           }),
+           let homeClub = season.clubs.first(where: { $0.id == fixture.home }),
+           let awayClub = season.clubs.first(where: { $0.id == fixture.away }) {
             let kits = TeamKits.select(home: homeClub, away: awayClub)
             liveMatch = MatchPlayback(fixture: fixture, home: name(fixture.home), away: name(fixture.away),
                                       parameters: season.matchParameters ?? .default, tactic: season.tactic, homeKit: kits.0, awayKit: kits.1, managedClubID: season.selectedClub,
@@ -237,17 +232,41 @@ import Foundation
         completeTransfer { try $0.sellPlayer(id) }
     }
     @discardableResult
-    private func completeTransfer(_ transfer: (inout Season) throws -> Void) -> Bool {
+    func renewContract(playerID: Int, wage: Int, years: Int) -> Bool {
+        completeTransfer("Contract renewal") { season in
+            guard let clubIndex = season.clubs.firstIndex(where: { $0.id == season.selectedClub }),
+                  let playerIndex = season.clubs[clubIndex].players.firstIndex(where: { $0.id == playerID }) else {
+                throw DatabaseIssue(message: "This player is no longer in your team.")
+            }
+            let player = season.clubs[clubIndex].players[playerIndex]
+            season.clubs[clubIndex].players[playerIndex].contractEndDate = (player.contractEndDate ?? season.year) + years
+            season.clubs[clubIndex].players[playerIndex].salary = wage
+        }
+    }
+    @discardableResult
+    private func completeTransfer(_ action: String = "Transfer", _ transfer: (inout Season) throws -> Void) -> Bool {
         guard var updated = season else { return false }
         do {
             try transfer(&updated)
-            try FileManager.default.createDirectory(at: saveURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(updated).write(to: saveURL, options: .atomic)
-            season = updated
-            error = nil
+        } catch {
+            self.error = "\(action) failed: \(error.localizedDescription)"
+            return false
+        }
+        guard persist(updated, to: saveURL) else { return false }
+        season = updated
+        error = nil
+        return true
+    }
+    /// The single owner of save-path concerns: create the folder, encode, and
+    /// write atomically. Every mutation path funnels through here.
+    @discardableResult
+    private func persist(_ seasonToSave: Season, to url: URL) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(seasonToSave).write(to: url, options: .atomic)
             return true
         } catch {
-            self.error = "Transfer failed: \(error.localizedDescription)"
+            self.error = "Could not save your season: \(error.localizedDescription)"
             return false
         }
     }
@@ -257,14 +276,7 @@ import Foundation
     @discardableResult
     func save(to url: URL) -> Bool {
         guard let season else { return false }
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(season).write(to: url, options: .atomic)
-            return true
-        } catch {
-            self.error = "Could not save your season: \(error.localizedDescription)"
-            return false
-        }
+        return persist(season, to: url)
     }
     @discardableResult
     func loadCareer(_ url: URL) -> Bool {
@@ -290,12 +302,11 @@ import Foundation
                     .appending(path: "Careers/Career-\(UUID().uuidString).json")
                 guard save(to: backup) else { return false }
             }
-            try FileManager.default.createDirectory(at: saveURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(loaded).write(to: saveURL, options: .atomic)
+            guard persist(loaded, to: saveURL) else { return false }
             season = loaded
             available = []
             isDemo = loaded.demo
-            screen = "Overview"
+            screen = .overview
             managingDatabase = false
             error = nil
             return true

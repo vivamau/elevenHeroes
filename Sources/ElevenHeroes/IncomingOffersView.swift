@@ -68,7 +68,7 @@ struct IncomingOffersView: View {
                                 onComplete("\(player.name) joined \(clubName(offer.buyerClubID)) for \(offer.credits) credits.")
                             }
                             reviewing = nil
-                        }.gamePrimaryAction().disabled(!(store.season?.canSellPlayer(player.id) ?? false))
+                        }.gamePrimaryAction().disabled(!(store.season?.canSell(player.id) ?? false))
                     }
                 }.padding(28).frame(width: 500).background(AppTheme.background)
             } else {

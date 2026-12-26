@@ -14,12 +14,12 @@ struct CareerSetupTests {
         #expect(store.save(to: copy))
         let source = try Data(contentsOf: copy)
         store.start(2)
-        store.screen = "Squad"
+        store.screen = .squad
         #expect(store.loadCareer(copy))
         #expect(store.error == nil)
         #expect(store.season?.selectedClub == 1)
         #expect(store.season?.round == 2)
-        #expect(store.screen == "Overview")
+        #expect(store.screen == .overview)
         #expect(try Data(contentsOf: copy) == source)
         let reopened = GameStore(saveURL: store.saveURL)
         #expect(reopened.season?.round == 2)
@@ -83,6 +83,28 @@ struct CareerSetupTests {
         #expect(store.error != nil)
         #expect(store.season?.selectedClub == 1)
         #expect(try Data(contentsOf: store.saveURL) == saved)
+    }
+
+    @Test @MainActor func renewContractExtendsTheEndDateAndPersists() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = GameStore(saveURL: folder.appending(path: "season.json"))
+        store.generateCareerData()
+        store.start(1)
+        let season = try #require(store.season)
+        let club = try #require(season.clubs.first { $0.id == season.selectedClub })
+        let player = try #require(club.players.first)
+        let previousEnd = player.contractEndDate ?? season.year
+        #expect(store.renewContract(playerID: player.id, wage: 42, years: 2))
+        #expect(store.error == nil)
+        let renewed = try #require(store.season?.clubs.first { $0.id == season.selectedClub }?.players.first { $0.id == player.id })
+        #expect(renewed.salary == 42)
+        #expect(renewed.contractEndDate == previousEnd + 2)
+        let saved = try JSONDecoder().decode(Season.self, from: Data(contentsOf: store.saveURL))
+        #expect(saved.clubs.first { $0.id == season.selectedClub }?.players.first { $0.id == player.id }?.salary == 42)
+        // A player who is not in the selected club cannot be renewed.
+        #expect(!store.renewContract(playerID: -12_345, wage: 10, years: 1))
+        #expect(store.error != nil)
     }
 
     @Test func generatedLeagueHasPlayableSquads() throws {

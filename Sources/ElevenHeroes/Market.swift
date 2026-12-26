@@ -10,9 +10,9 @@ struct MarketPlayer: Codable, Identifiable {
 extension Season {
     var goalkeeperCount: Int { clubs.first { $0.id == selectedClub }?.players.filter { $0.role == "GK" }.count ?? 0 }
     var goalkeepersNeeded: Int { max(0, 2 - goalkeeperCount) }
-    func canSellPlayer(_ id: Int) -> Bool {
+    func canSell(_ id: Int) -> Bool {
         guard let player = clubs.first(where: { $0.id == selectedClub })?.players.first(where: { $0.id == id }) else { return false }
-        return canSellPlayer && (player.role != "GK" || goalkeeperCount > 2)
+        return isSquadSellable && (player.role != "GK" || goalkeeperCount > 2)
     }
     var squadCount: Int { clubs.first { $0.id == selectedClub }?.players.count ?? 0 }
     var saleBuyer: Club? {
@@ -20,7 +20,7 @@ extension Season {
             $0.players.count == $1.players.count ? $0.id < $1.id : $0.players.count < $1.players.count
         }.first
     }
-    var canSellPlayer: Bool { squadCount > 16 && saleBuyer != nil }
+    var isSquadSellable: Bool { squadCount > 16 && saleBuyer != nil }
 
     mutating func sellPlayer(_ id: Int) throws {
         guard let buyer = saleBuyer else { throw DatabaseIssue(message: "No club is available to buy this player.") }

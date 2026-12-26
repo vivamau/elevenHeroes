@@ -12,6 +12,10 @@ struct DatabaseManagerTests {
         draft.assignment = assignment
         return draft
     }
+    @Test func loadReportsDatabaseIssuesInsteadOfFoundationErrors() {
+        let missing = URL(fileURLWithPath: "/nonexistent/eleven-heroes-db.sqlite")
+        #expect(throws: DatabaseIssue.self) { try Database.load(missing) }
+    }
     @Test @MainActor func createEditPersistAndStartCareer() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -12,15 +12,39 @@ import UniformTypeIdentifiers
 
 @main struct ElevenHeroesApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycle.self) private var appDelegate
-    @State private var store = GameStore()
+    @State private var store: GameStore?
     var body: some Scene {
         WindowGroup {
-            ContentView(store: store).frame(minWidth: 1040, minHeight: 700).preferredColorScheme(.dark).tint(AppTheme.accent).buttonStyle(GameActionButtonStyle())
+            Group {
+                if let store {
+                    ContentView(store: store)
+                } else {
+                    LaunchScreen()
+                }
+            }
+            .frame(minWidth: 1040, minHeight: 700)
+            .preferredColorScheme(.dark)
+            .tint(AppTheme.accent)
+            .buttonStyle(GameActionButtonStyle())
+            .task { store = await GameStore.bootstrap() }
         }.defaultSize(width: 1320, height: 850)
-        .commands { CommandGroup(replacing: .newItem) { Button("Import Football Database…") { store.importing = true }.keyboardShortcut("o")
-            Button("Load Career…") { store.loadingCareer = true }.keyboardShortcut("o", modifiers: [.command, .shift])
-            Button("Manage Database…") { store.openDatabaseManager() }.keyboardShortcut("d", modifiers: [.command, .shift]) } }
+        .commands { CommandGroup(replacing: .newItem) { Button("Import Football Database…") { store?.importing = true }.keyboardShortcut("o")
+            Button("Load Career…") { store?.loadingCareer = true }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Manage Database…") { store?.openDatabaseManager() }.keyboardShortcut("d", modifiers: [.command, .shift]) } }
 
+    }
+}
+
+/// Shown while the cold-launch work (database install, career load) runs off
+/// the main actor, so the window appears immediately instead of freezing.
+private struct LaunchScreen: View {
+    var body: some View {
+        VStack(spacing: 20) {
+            GameBrand()
+            ProgressView().controlSize(.small)
+            Text("Preparing your office…").font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -41,12 +65,12 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 0) {
                 GameBrand().padding(.bottom, 28)
                 SectionCaption("Manager’s office").padding(.bottom, 16)
-                ForEach([("Overview", "square.grid.2x2"),("Squad", "person.3"),("Market", "arrow.left.arrow.right"),("Match Centre", "sportscourt"),("League Table", "list.number"),("Stadium", "building.2"),("Training", "figure.run")], id: \.0) { title, icon in
-                    Button { viewedSeason = nil; viewedPlayer = nil; viewedTeam = nil; store.screen = title } label: {
-                        Label(title, systemImage: icon).font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                            .background(store.screen == title ? AppTheme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(store.screen == title ? AppTheme.accent : .secondary)
-                    }.buttonStyle(.plain).accessibilityAddTraits(store.screen == title ? .isSelected : []).padding(.bottom, 5)
+                ForEach(Screen.allCases) { screen in
+                    Button { viewedSeason = nil; viewedPlayer = nil; viewedTeam = nil; store.screen = screen } label: {
+                        Label(screen.title, systemImage: screen.icon).font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                            .background(store.screen == screen ? AppTheme.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(store.screen == screen ? AppTheme.accent : .secondary)
+                    }.buttonStyle(.plain).accessibilityAddTraits(store.screen == screen ? .isSelected : []).padding(.bottom, 5)
                 }
                 Spacer()
                 if let s = store.season {
@@ -64,7 +88,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     HStack {
-                        Text("CLUB FOOTBALL / \(store.screen.uppercased())").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.secondary)
+                        Text("CLUB FOOTBALL / \(store.screen.rawValue.uppercased())").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.secondary)
                         Spacer()
                         Label("LOCAL CAREER", systemImage: "internaldrive").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
                     }
@@ -72,26 +96,18 @@ struct ContentView: View {
                         SeasonHistoryView(season: archived, fallbackClubs: store.season?.clubs ?? [], career: store.season) { viewedSeason = nil }
                     } else if let player = viewedPlayer {
                         PlayerDetailView(player: player, career: store.season, teamName: store.name(store.season?.selectedClub ?? 0), backLabel: "Back to squad", onTeam: {
-                            viewedPlayer = nil; viewedTeam = nil; store.screen = "Squad"
+                            viewedPlayer = nil; viewedTeam = nil; store.screen = .squad
                         }, onOfferRenewal: { wage, years in
-                            guard var season = store.season, let player = viewedPlayer else { return }
-                            if let clubIndex = season.clubs.firstIndex(where: { $0.id == season.selectedClub }),
-                               let playerIndex = season.clubs[clubIndex].players.firstIndex(where: { $0.id == player.id }) {
-                                let newEnd = (season.clubs[clubIndex].players[playerIndex].contractEndDate ?? season.year) + years
-                                season.clubs[clubIndex].players[playerIndex].contractEndDate = newEnd
-                                season.clubs[clubIndex].players[playerIndex].salary = wage
-                                store.season = season
-                                store.save()
-                            }
+                            if let player = viewedPlayer { store.renewContract(playerID: player.id, wage: wage, years: years) }
                             viewedPlayer = nil
                         }) { viewedPlayer = nil }
                     } else if let club = viewedTeam {
-                        TeamDetailView(club: club, career: store.season, context: "Current career", backLabel: "Back to \(store.screen.lowercased())") { viewedTeam = nil }
+                        TeamDetailView(club: club, career: store.season, context: "Current career", backLabel: "Back to \(store.screen.rawValue.lowercased())") { viewedTeam = nil }
                     } else if let season = store.season {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 12) {
-                                    if store.screen == "Squad" {
+                                    if store.screen == .squad {
                                         let club = season.clubs.first { $0.id == season.selectedClub }
                                         Group {
                                             if let logo = club.flatMap({ CSVTeam.logo(for: $0.name) }), let url = URL(string: logo) {
@@ -106,12 +122,12 @@ struct ContentView: View {
                                             }
                                         }.frame(width: 44, height: 44)
                                     }
-                                    Text(store.screen == "Market" ? "Transfer market" : store.screen == "Squad" ? store.name(season.selectedClub) : store.screen == "Overview" ? "Every match. Your story." : store.screen == "Match Centre" ? matchCentreTitle(season) : store.screen).font(.system(size: 28, weight: .bold, design: .rounded))
+                                    Text(headerTitle(season)).font(.system(size: 28, weight: .bold, design: .rounded))
                                 }
-                                Text(store.screen == "Market" ? "Build your squad. Make every credit count." : season.finished ? "Season \(season.yearLabel) complete. Ready for the next chapter." : "Season \(season.yearLabel) · Matchweek \(season.round) · \(store.name(season.selectedClub))").foregroundStyle(.secondary)
+                                Text(store.screen == .market ? "Build your squad. Make every credit count." : season.finished ? "Season \(season.yearLabel) complete. Ready for the next chapter." : "Season \(season.yearLabel) · Matchweek \(season.round) · \(store.name(season.selectedClub))").foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if season.finished && store.screen != "Market" {
+                            if season.finished && store.screen != .market {
                                 Button { settingTicketPrice = true } label: {
                                     Label("Start season \(String(season.year + 1))", systemImage: "play.fill")
 
@@ -119,7 +135,7 @@ struct ContentView: View {
                                     .gamePrimaryAction()
                                     .help("Keep your squad and budget. Players age one year and a new fixture schedule begins.")
                             }
-                            if !season.finished && store.screen != "Market" {
+                            if !season.finished && store.screen != .market {
                                 VStack(alignment: .trailing, spacing: 6) {
                                     Button(action: store.play) { Label("Play matchweek", systemImage: "play.fill") }
                                         .gamePrimaryAction().disabled(season.lineup.count != 11 || season.replacementsNeeded > 0 || season.goalkeepersNeeded > 0)
@@ -134,12 +150,12 @@ struct ContentView: View {
                             }
                         }
                         switch store.screen {
-                        case "Squad": squad(season)
-                        case "League Table": league(season)
-                        case "Match Centre": matches(season)
-                        case "Market": MarketView(store: store)
-                        case "Stadium": StadiumView(store: store)
-                        case "Training": training(season)
+                        case .squad: squad(season)
+                        case .leagueTable: league(season)
+                        case .matchCentre: matches(season)
+                        case .market: MarketView(store: store)
+                        case .stadium: StadiumView(store: store)
+                        case .training: training(season)
                         default: overview(season)
                         }
                     } else { onboarding }
@@ -313,6 +329,16 @@ struct ContentView: View {
         let home = season.clubs.first { $0.id == fixture.home }?.name ?? "Squad 1"
         let away = season.clubs.first { $0.id == fixture.away }?.name ?? "Squad 2"
         return "\(home) vs \(away)"
+    }
+    /// The large page title, which varies by screen and season state.
+    private func headerTitle(_ season: Season) -> String {
+        switch store.screen {
+        case .market: "Transfer market"
+        case .squad: store.name(season.selectedClub)
+        case .overview: "Every match. Your story."
+        case .matchCentre: matchCentreTitle(season)
+        default: store.screen.rawValue
+        }
     }
 
 }
