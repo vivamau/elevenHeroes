@@ -44,3 +44,70 @@ nav a,footer a,.install-link,.install-copy>a,.direction{display:inline-flex;alig
   .installer-mark { width: 64px; height: 64px; }
   .installer-mark img { width: 45px; }
 }
+
+.releases {
+  border-block-start: 1px solid var(--ink);
+  padding: clamp(28px, 4vw, 56px) 0;
+}
+.releases h2 {
+  margin: 0 0 10px;
+  font: italic normal clamp(32px, 4vw, 48px)/1 Georgia, serif;
+  letter-spacing: -.05em;
+}
+.releases-note {
+  margin: 0 0 24px;
+  color: #496151;
+  font-size: 14px;
+}
+.release-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.release-list li {
+  border-block-start: 1px solid var(--rule);
+  padding: 18px 0;
+}
+.release-list h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -.02em;
+}
+.release-list .version {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: .04em;
+}
+.release-list .badge {
+  padding: 2px 7px;
+  background: var(--lime);
+  border-radius: 4px;
+  font: bold 11px/1.3 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.release-list time {
+  margin-left: auto;
+  color: #496151;
+  font: 12px/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+.release-list ul {
+  margin: 9px 0 0;
+  padding-left: 1.3em;
+  color: #365447;
+  line-height: 1.55;
+}
+.all-releases {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 22px;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .release-list h3 { display: block; }
+  .release-list time { display: block; margin: 5px 0 0; }
+}
