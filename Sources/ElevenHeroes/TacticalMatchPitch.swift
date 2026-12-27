@@ -6,6 +6,8 @@ struct TacticalMatchPitch: View {
     let reduceMotion: Bool
     let homeKit: String
     let awayKit: String
+    /// The passing ball is hidden while a goal replay owns the pitch.
+    let showBall: Bool
 
     var body: some View {
         Canvas { context, size in
@@ -48,9 +50,11 @@ struct TacticalMatchPitch: View {
                 context.stroke(Path(ellipseIn: marker), with: .color(.white.opacity(0.9)), lineWidth: 1.5)
                 context.draw(Text("\(player.number)").font(.system(size: 8, weight: .heavy)).foregroundStyle(.black), at: location)
             }
-            let ball = PixelMatchMotion.ball(at: time)
-            let position = point(ball.x / 228, ball.y / 80)
-            context.draw(Text(Image(systemName: "soccerball")).font(.system(size: 12)).foregroundStyle(.white), at: position)
+            if showBall {
+                let ball = PixelMatchMotion.ball(at: time)
+                let position = point(ball.x / 228, ball.y / 80)
+                context.draw(Text(Image(systemName: "soccerball")).font(.system(size: 12)).foregroundStyle(.white), at: position)
+            }
         }
         .accessibilityLabel("Illustrative tactical pitch. Eleven numbered markers per team, with a moving ball.")
     }

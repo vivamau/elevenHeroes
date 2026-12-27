@@ -81,8 +81,10 @@ struct LiveMatchView: View {
 
     private var finished: Bool { elapsed >= MatchPlayback.duration }
     private var visible: [MatchPlayback.Action] { match.actions.filter { $0.time <= elapsed } }
-    private var celebration: MatchPlayback.Action? {
-        visible.last(where: { $0.goal != nil && elapsed - $0.time < 3 })
+    private var celebration: GoalCelebration? {
+        guard let action = visible.last(where: { $0.goal != nil && elapsed - $0.time < GoalTiming.duration }),
+              let goal = action.goal else { return nil }
+        return GoalCelebration(goal: goal, homeClubID: match.fixture.home, homeKit: match.homeKit, awayKit: match.awayKit)
     }
 
     var body: some View {
@@ -130,13 +132,15 @@ struct LiveMatchView: View {
                     HStack(spacing: 10) {
                         teamSummary(home: true).frame(width: 130)
                         ZStack {
+                            // The replay ball replaces the passing ball while a goal is celebrated.
                             TacticalMatchPitch(elapsed: elapsed, reduceMotion: reduceMotion,
-                                               homeKit: match.homeKit, awayKit: match.awayKit)
-                            if let goal = celebration?.goal {
-                                VStack(spacing: 6) {
-                                    Text("GOAL!").font(.system(size: 32, weight: .black, design: .rounded))
-                                    Text(goal.scorerName ?? goal.clubName).font(.headline)
-                                }.padding(18).background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
+                                               homeKit: match.homeKit, awayKit: match.awayKit,
+                                               showBall: celebration == nil || reduceMotion)
+                            if let celebration {
+                                // Ids restart each sequence per goal, so close goals retarget cleanly.
+                                GoalShotReplay(celebration: celebration, reduceMotion: reduceMotion).id(celebration.id)
+                                GoalBanner(celebration: celebration, reduceMotion: reduceMotion).id(celebration.id)
+                                GoalConfettiLayer(celebration: celebration, reduceMotion: reduceMotion).id(celebration.id)
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity)
                         teamSummary(home: false).frame(width: 130)
@@ -212,8 +216,11 @@ struct LiveMatchView: View {
                 }.frame(width: 80, alignment: .leading)
                 MatchTeamLabel(name: match.home, kit: match.homeKit).frame(maxWidth: .infinity, alignment: .trailing)
                 let score = match.score(at: elapsed)
-                Text("\(score.home) : \(score.away)")
-                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit().fixedSize()
+                HStack(spacing: 8) {
+                    ScoreDigit(value: score.home, reduceMotion: reduceMotion)
+                    Text(":")
+                    ScoreDigit(value: score.away, reduceMotion: reduceMotion)
+                }.font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit().fixedSize()
                 MatchTeamLabel(name: match.away, kit: match.awayKit).frame(maxWidth: .infinity, alignment: .leading)
             }.font(.headline)
             ProgressView(value: elapsed, total: MatchPlayback.duration).tint(AppTheme.accent)
@@ -263,15 +270,11 @@ struct LiveMatchView: View {
     private var events: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     ForEach(visible) { action in
-                        HStack(alignment: .top, spacing: 10) {
-                            Text("\(action.minute)′").font(.caption.monospacedDigit().bold())
-                                .foregroundStyle(AppTheme.accent).frame(width: 28, alignment: .leading)
-                            Text(action.text).font(.callout)
-                                .foregroundStyle(action.goal == nil ? Color.white.opacity(0.7) : .white)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }.id(action.id)
+                        EventRow(action: action, homeClubID: match.fixture.home,
+                                 homeKit: match.homeKit, awayKit: match.awayKit, reduceMotion: reduceMotion)
+                            .id(action.id)
                         Divider().opacity(0.4)
                     }
                     if finished { Text("Full time — the final whistle blows.").font(.headline).id(-1) }
@@ -313,5 +316,235 @@ private struct MatchTeamLabel: View {
                 .help("Match shirt colour: \(kit)")
                 .accessibilityLabel("Match shirt colour \(kit)")
         }.accessibilityElement(children: .combine)
+    }
+}
+
+/// A score digit that pops when its value changes; the spring retargets if goals arrive close together.
+private struct ScoreDigit: View {
+    let value: Int
+    let reduceMotion: Bool
+    @State private var scale: CGFloat = 1
+
+    var body: some View {
+        Text("\(value)")
+            .scaleEffect(scale)
+            .task(id: value) {
+                guard !reduceMotion, value > 0 else { return }
+                withAnimation(.spring(response: 0.16, dampingFraction: 0.45)) { scale = 1.3 }
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.55)) { scale = 1 }
+            }
+    }
+}
+
+/// A match-event line; goals wear a kit-coloured rail and fade in once.
+private struct EventRow: View {
+    let action: MatchPlayback.Action
+    let homeClubID: Int
+    let homeKit: String
+    let awayKit: String
+    let reduceMotion: Bool
+    @State private var shown = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            if let goal = action.goal {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(TeamKits.color(goal.clubID == homeClubID ? homeKit : awayKit))
+                    .frame(width: 3, height: 13)
+                    .padding(.top, 3)
+            }
+            Text("\(action.minute)′").font(.caption.monospacedDigit().bold())
+                .foregroundStyle(AppTheme.accent).frame(width: 28, alignment: .leading)
+            Text(action.text).font(.callout)
+                .foregroundStyle(action.goal == nil ? Color.white.opacity(0.7) : .white)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(action.goal == nil || reduceMotion || shown ? 1 : 0)
+        .onAppear {
+            guard action.goal != nil, !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 0.2)) { shown = true }
+        }
+    }
+}
+
+/// The GOAL banner: springs in, holds, then drifts off toward the scoring side.
+private struct GoalBanner: View {
+    let celebration: GoalCelebration
+    let reduceMotion: Bool
+    @State private var scale: CGFloat = 0.9
+    @State private var opacity: Double = 0
+    @State private var drift: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Text("GOAL!")
+                    .font(.system(size: 27, weight: .black, design: .rounded))
+                    .foregroundStyle(TeamKits.color(celebration.kit))
+                Text("· \(celebration.minute)′")
+                    .font(.headline)
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            Text(celebration.scorer).font(.headline)
+            if let assist = celebration.assist {
+                Text("assist · \(assist)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 13)
+        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(TeamKits.color(celebration.kit), lineWidth: 2))
+        .scaleEffect(reduceMotion ? 1 : scale)
+        .opacity(reduceMotion ? 1 : opacity)
+        .offset(x: drift)
+        // The events list and score already announce the goal — no double VoiceOver.
+        .accessibilityHidden(true)
+        .task {
+            guard !reduceMotion else { return }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.78)) { scale = 1; opacity = 1 }
+            try? await Task.sleep(for: .milliseconds(2300))
+            guard !Task.isCancelled else { return }
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.6)) {
+                opacity = 0
+                drift = celebration.side == .home ? -44 : 44
+            }
+        }
+    }
+}
+
+/// The goal being replayed: the ball is struck from the penalty area, curves into the net,
+/// and the net flashes as it arrives. The passing ball is hidden while this plays.
+private struct GoalShotReplay: View {
+    let celebration: GoalCelebration
+    let reduceMotion: Bool
+    @State private var start = Date()
+    @State private var finished = false
+
+    var body: some View {
+        Group {
+            if reduceMotion || finished {
+                Color.clear
+            } else {
+                TimelineView(.animation) { timeline in
+                    let progress = min(1, timeline.date.timeIntervalSince(start) / GoalTiming.duration)
+                    Canvas { context, size in
+                        draw(progress: progress, in: size, context: context)
+                    }
+                }
+                .task {
+                    try? await Task.sleep(for: .seconds(GoalTiming.duration))
+                    guard !Task.isCancelled else { return }
+                    finished = true
+                }
+            }
+        }
+        // The banner and events list carry the announcement — the replay is decoration.
+        .accessibilityHidden(true)
+    }
+
+    private func draw(progress: Double, in size: CGSize, context: GraphicsContext) {
+        // Same inset as TacticalMatchPitch so the ball lands exactly in the goal mouth.
+        let rect = CGRect(x: 12, y: 10, width: max(1, size.width - 24), height: max(1, size.height - 20))
+        func point(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: rect.minX + p.x * rect.width, y: rect.minY + p.y * rect.height)
+        }
+        let shot = GoalReplay.shot(side: celebration.side, seed: celebration.confettiSeed)
+        let elapsedSinceGoal = progress * GoalTiming.duration
+        let flight = GoalReplay.flight(at: progress)
+        let kit = TeamKits.color(celebration.kit)
+        // The ball dissolves into the net as the flash plays.
+        let ballFade = min(1, max(0, 1 - (elapsedSinceGoal - GoalTiming.shotFlight) / GoalTiming.flash))
+        if ballFade > 0 {
+            for step in 1...9 {
+                let trail = flight - Double(step) * 0.05
+                guard trail > 0 else { continue }
+                let dot = point(GoalReplay.ball(in: shot, at: trail))
+                let radius = 4 - Double(step) * 0.35
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - radius, y: dot.y - radius,
+                                                    width: radius * 2, height: radius * 2)),
+                             with: .color(kit.opacity(0.5 * ballFade * (1 - Double(step) / 10))))
+            }
+            let position = point(GoalReplay.ball(in: shot, at: flight))
+            let radius: CGFloat = 5.5
+            context.fill(Path(ellipseIn: CGRect(x: position.x - radius, y: position.y - radius,
+                                                width: radius * 2, height: radius * 2)),
+                         with: .color(.white.opacity(ballFade)))
+            context.stroke(Path(ellipseIn: CGRect(x: position.x - radius, y: position.y - radius,
+                                                  width: radius * 2, height: radius * 2)),
+                           with: .color(kit.opacity(ballFade)), lineWidth: 1.5)
+        }
+        let flash = (elapsedSinceGoal - GoalTiming.shotFlight) / GoalTiming.flash
+        guard flash > 0, flash < 1 else { return }
+        let centre = point(shot.goal)
+        let radius = 6 + 34 * flash
+        context.stroke(Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius,
+                                              width: radius * 2, height: radius * 2)),
+                       with: .color(kit.opacity(0.9 * (1 - flash))), lineWidth: 3)
+        let inner = radius * 0.55
+        context.stroke(Path(ellipseIn: CGRect(x: centre.x - inner, y: centre.y - inner,
+                                              width: inner * 2, height: inner * 2)),
+                       with: .color(.white.opacity(0.5 * (1 - flash))), lineWidth: 1.5)
+    }
+}
+
+/// A one-shot confetti burst over the pitch, seeded so the same goal always bursts identically.
+/// The burst waits for the ball to reach the net, then floats down for the rest of the celebration.
+private struct GoalConfettiLayer: View {
+    let celebration: GoalCelebration
+    let reduceMotion: Bool
+    @State private var start = Date()
+    @State private var started = false
+    @State private var finished = false
+
+    var body: some View {
+        if reduceMotion || finished || !started {
+            Color.clear
+        } else {
+            TimelineView(.animation) { timeline in
+                let progress = min(1, timeline.date.timeIntervalSince(start) / GoalConfetti.fallDuration)
+                Canvas { context, size in
+                    let fade = GoalConfetti.opacity(at: progress)
+                    guard fade > 0 else { return }
+                    for particle in GoalConfetti.particles(seed: celebration.confettiSeed) {
+                        context.fill(scrap(of: particle, at: progress, in: size),
+                                     with: .color(color(of: particle.role).opacity(fade)))
+                    }
+                }
+            }
+            .task {
+                try? await Task.sleep(for: .seconds(GoalTiming.shotFlight))
+                guard !Task.isCancelled else { return }
+                start = Date()
+                started = true
+                try? await Task.sleep(for: .seconds(GoalConfetti.fallDuration))
+                guard !Task.isCancelled else { return }
+                finished = true
+            }
+        }
+    }
+
+    /// A small rotated paper scrap centred on the particle's position.
+    private func scrap(of particle: GoalConfetti.Particle, at progress: Double, in size: CGSize) -> Path {
+        let centre = GoalConfetti.position(of: particle, at: progress)
+        let x = centre.x * size.width
+        let y = centre.y * size.height
+        let angle = GoalConfetti.rotation(of: particle, at: progress)
+        let halfWidth = particle.size / 2
+        let halfHeight = particle.size * 0.31
+        let corners = [(-halfWidth, -halfHeight), (halfWidth, -halfHeight), (halfWidth, halfHeight), (-halfWidth, halfHeight)]
+            .map { corner in
+                CGPoint(x: x + corner.0 * cos(angle) - corner.1 * sin(angle),
+                        y: y + corner.0 * sin(angle) + corner.1 * cos(angle))
+            }
+        var rect = Path()
+        rect.move(to: corners[0])
+        for corner in corners.dropFirst() { rect.addLine(to: corner) }
+        rect.closeSubpath()
+        return rect
+    }
+
+    private func color(of role: GoalConfetti.Role) -> Color {
+        role == .kit ? TeamKits.color(celebration.kit) : role == .accent ? AppTheme.accent : .white
     }
 }
