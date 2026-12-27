@@ -20,7 +20,8 @@ struct SquadTableView: View {
     private var columns: [Column] {
         var result = [Column(id: "name", title: "Player", width: 220),
                       Column(id: "position", title: "Position", width: 90),
-                      Column(id: "rating", title: "Overall", width: 80, numeric: true),
+                      Column(id: "rating", title: "Overall", width: 95, numeric: true),
+                      Column(id: "potential", title: "Potential", width: 80, numeric: true),
                       Column(id: "age", title: "Age", width: 65, numeric: true),
                       Column(id: "dob", title: "Date of birth", width: 130),
                       Column(id: "city", title: "Birth city", width: 180),
@@ -36,6 +37,7 @@ struct SquadTableView: View {
         case "name": return player.name
         case "position": return player.profile?.values["position_name"] ?? player.role
         case "rating": return String(player.rating)
+        case "potential": return player.potential.map(String.init) ?? "—"
         case "age": return player.careerAge.map(String.init) ?? "—"
         case "dob":
             guard let raw = player.profile?.values["player_dob"], let date = RecordDraft.dateFormatter.date(from: raw) else { return "—" }
@@ -47,6 +49,14 @@ struct SquadTableView: View {
             guard let raw = player.profile?.values[key], !raw.isEmpty else { return "—" }
             return raw
         }
+    }
+    private func ratingHelp(_ player: Footballer) -> String {
+        var parts = ["Overall \(player.rating)"]
+        if let potential = player.potential { parts.append("Potential \(potential)") }
+        if let delta = player.developmentDelta, delta != 0 {
+            parts.append(delta > 0 ? "+\(delta) overall last season" : "\(delta) overall last season")
+        }
+        return parts.joined(separator: " · ")
     }
     private var visiblePlayers: [Footballer] {
         players.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || value($0, "position").localizedCaseInsensitiveContains(search) }
@@ -68,7 +78,7 @@ struct SquadTableView: View {
                 Spacer()
                 Text("\(visiblePlayers.count) players").font(.caption).foregroundStyle(.secondary)
             }
-            Text("Scroll sideways for all attributes. Click a heading to sort. Skills: 1–20 · Condition: 0–100% · —: not recorded.")
+            Text("Scroll sideways for all attributes. Click a heading to sort. Skills: 1–20 · Condition: 0–100% · Potential is the player's ceiling · —: not recorded.")
                 .font(.caption).foregroundStyle(.secondary)
             ScrollView([.horizontal, .vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -84,8 +94,19 @@ struct SquadTableView: View {
                                     Group {
                                         if column.id == "name" {
                                             Button(player.name) { onPlayer(player) }.buttonStyle(.plain).foregroundStyle(expiringContractIDs.contains(player.id) ? .orange : AppTheme.accent).fontWeight(.medium)
+                                        } else if column.id == "rating" {
+                                            HStack(spacing: 4) {
+                                                Text(String(player.rating))
+                                                if let delta = player.developmentDelta, delta != 0 {
+                                                    Image(systemName: delta > 0 ? "arrow.up.right" : "arrow.down.right")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                        .foregroundStyle(delta > 0 ? AppTheme.accent : .orange)
+                                                        .accessibilityLabel(delta > 0 ? "Up \(delta) since last season" : "Down \(-delta) since last season")
+                                                        .help(delta > 0 ? "+\(delta) overall last season" : "\(delta) overall last season")
+                                                }
+                                            }.monospacedDigit()
                                         } else { Text(value(player, column.id)).monospacedDigit() }
-                                    }.lineLimit(1).help(value(player, column.id))
+                                    }.lineLimit(1).help(column.id == "rating" ? ratingHelp(player) : value(player, column.id))
                                         .frame(width: column.width - 24, alignment: column.numeric ? .trailing : .leading)
                                         .padding(.horizontal, 12)
                                 }

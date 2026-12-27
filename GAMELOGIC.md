@@ -62,6 +62,21 @@ goals (reflecting overall match tempo), while its `defense` modifier adjusts the
 balance between scoring and conceding. Thus changing tactics in Training directly
 alters the match engine parameters used for future fixtures.
 
+## Player Development
+
+`PlayerDevelopment.swift` handles between-season progression. Each player stores
+a potential ceiling once (`Footballer.potential`), assigned deterministically
+from identity, age and rating when missing so legacy saves receive one on load.
+At a rollover, `Season.applyPlayerDevelopment(from:)`:
+
+- Counts starts from the completed season's recorded lineups.
+- Grows players up to 27 toward potential, with an extra point for regular
+  starters aged 23 or younger.
+- Holds ratings at 28–30 and declines them from 31 (1–4 points by age band).
+- Revalues changed players on `economyStadiumIncome` and appends a value-history
+  event, leaving salaries untouched.
+- Records `DevelopmentReport` changes for Overview and profile displays.
+
 ## Determinism
 
 Official match randomness flows through the caller's `RandomNumberGenerator`, so simulations

@@ -102,7 +102,11 @@ extension Season {
         let lastNames = ["Silva", "Morgan", "Rossi", "Clarke", "Costa", "Martin"]
         let first = firstNames[Int.random(in: firstNames.indices)]
         let last = lastNames[Int.random(in: lastNames.indices)]
-        var player = Footballer(id: id, name: "\(first) \(last)", role: role, rating: Int.random(in: 50...75), careerAge: Int.random(in: 18...23), marketValue: Int.random(in: 1...100))
+        let age = Int.random(in: 18...23)
+        let rating = Int.random(in: 50...75)
+        var player = Footballer(id: id, name: "\(first) \(last)", role: role, rating: rating, careerAge: age,
+                                marketValue: Int.random(in: 1...100),
+                                potential: Footballer.derivedPotential(rating: rating, age: age, id: id))
         player.recordValue(teamID: clubID, teamName: "Development FC", event: "Entered transfer market", matchweek: 1, seasonYear: year)
         let listing = MarketPlayer(player: player, clubID: clubID, clubName: "Development FC")
         if marketPlayers == nil { marketPlayers = [] }

@@ -83,6 +83,9 @@ struct PlayerStatsView: View {
                         Spacer(minLength: 4)
                         Text("\(selected.credits) cr").monospacedDigit()
                     }.font(.caption).foregroundStyle(.secondary).help(recordCaption(selected))
+                    if let event = selected.event, !event.isEmpty {
+                        Text(event).font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(recordCaption(selected))
+                    }
                 }
 
             }

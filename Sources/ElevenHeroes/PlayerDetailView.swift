@@ -64,7 +64,7 @@ struct PlayerDetailView: View {
                 Label("Detailed attributes weren’t included in this career’s saved profile.", systemImage: "person.text.rectangle")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Text("Skills: 1–20 · Condition: 0–100% · Overall uses physical attributes · —: not recorded")
+            Text("Skills: 1–20 · Condition: 0–100% · Overall uses physical attributes · Potential is the player's ceiling · Ratings change at each season rollover · —: not recorded")
                 .font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -96,6 +96,12 @@ struct PlayerDetailView: View {
                         .padding(.horizontal, 6).padding(.vertical, 3)
                         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                     if let age = player.careerAge { Text("\(age) years").foregroundStyle(.secondary) }
+                    if let potential = player.potential { Text("Potential \(potential)").foregroundStyle(.secondary) }
+                    if let delta = player.developmentDelta, delta != 0 {
+                        Text(delta > 0 ? "+\(delta) last season" : "\(delta) last season")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(delta > 0 ? AppTheme.accent : .orange)
+                    }
                     if let onTeam {
                         Button(teamName, action: onTeam).buttonStyle(.plain).foregroundStyle(AppTheme.accent)
                             .help("View \(teamName) squad")

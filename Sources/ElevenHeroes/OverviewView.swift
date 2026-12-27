@@ -36,6 +36,9 @@ extension ContentView {
                             }
                         }
                     }
+                    if let report = s.developmentReport, report.year == s.year, !report.changes.isEmpty {
+                        developmentReportCard(report, in: s)
+                    }
                     if s.goalkeepersNeeded > 0 {
                         card("Goalkeeper cover") {
                             Text("Your squad needs \(s.goalkeepersNeeded) more goalkeeper(s). Every team must have at least two.")
@@ -85,6 +88,45 @@ extension ContentView {
                     Text("Your starting XI determines team strength. The strategy mix shapes chances at both ends.").font(.caption).foregroundStyle(.secondary)
                 }.frame(width: 340)
             }
+        }
+    }
+
+    func developmentReportCard(_ report: DevelopmentReport, in s: Season) -> some View {
+        let own = report.changes(forClub: s.selectedClub)
+        let risers = own.filter { $0.change > 0 }.sorted {
+            $0.change == $1.change ? $0.playerName < $1.playerName : $0.change > $1.change
+        }
+        let fallers = own.filter { $0.change < 0 }.sorted {
+            $0.change == $1.change ? $0.playerName < $1.playerName : $0.change < $1.change
+        }
+        let leagueBest = report.changes.max { $0.change < $1.change }
+        return card("Development · Season \(s.yearLabel)") {
+            if own.isEmpty {
+                Text("No rating changes in your squad at the rollover.").foregroundStyle(.secondary)
+            } else {
+                Text("\(risers.count) improved · \(fallers.count) declined").foregroundStyle(.secondary)
+                ForEach(Array((risers + fallers).prefix(5))) { change in
+                    HStack(spacing: 8) {
+                        PlayerNameLink(id: change.playerID, name: change.playerName, career: s, teamName: change.clubName)
+                        Spacer()
+                        Text("\(change.previousRating) → \(change.newRating)").monospacedDigit().foregroundStyle(.secondary)
+                        Text(change.change > 0 ? "+\(change.change)" : "\(change.change)")
+                            .font(.caption.weight(.bold)).monospacedDigit()
+                            .foregroundStyle(change.change > 0 ? AppTheme.accent : .orange)
+                    }.font(.callout)
+                }
+            }
+            if let leagueBest, leagueBest.clubID != s.selectedClub, leagueBest.change > 0 {
+                HStack(spacing: 8) {
+                    Text("League top riser").font(.caption).foregroundStyle(.secondary)
+                    PlayerNameLink(id: leagueBest.playerID, name: leagueBest.playerName, career: s, teamName: leagueBest.clubName)
+                    Spacer()
+                    Text("\(leagueBest.previousRating) → \(leagueBest.newRating) (+\(leagueBest.change))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            Button("Review squad") { store.screen = .squad }.gamePrimaryAction()
+            Text("Players grow toward their potential until 27; regular starters develop fastest. Veterans decline from 31.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

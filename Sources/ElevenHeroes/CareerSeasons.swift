@@ -37,6 +37,7 @@ extension Season {
             player.careerAge = player.age(in: year)
             return MarketPlayer(player: player, clubID: entry.clubID, clubName: entry.clubName)
         }
+        ensureDevelopmentProfiles()
     }
 
     mutating func startNextSeason(ticketPrice newPrice: Int? = nil, matchParameters newParameters: MatchSimulationParameters? = nil) throws {
@@ -63,6 +64,8 @@ extension Season {
             player.careerAge = (player.careerAge ?? 24) + 1
             return MarketPlayer(player: player, clubID: entry.clubID, clubName: entry.clubName)
         }
+        let completedFixtures = fixtures
+        applyPlayerDevelopment(from: completedFixtures)
         retireIneligiblePlayers()
         fixtures = Self.schedule(clubs)
         round = 1

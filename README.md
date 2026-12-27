@@ -4,7 +4,7 @@ Native SwiftUI football management simulation for macOS 14 or later. The build s
 
 ## Run
 
-Open `dist/Eleven Heroes.app`. New career setup asks whether to generate fictional data or use database clubs. Choose **Generate fictional data** for a fresh league with 8 clubs and 160 players, preview the clubs, then select one and play a matchweek. Back and Cancel leave the saved career intact. Use Squad to select exactly eleven starters; the Overview tactical board provides defensive, balanced and attacking approaches. Match Centre includes results and a generated goal report. League standings update after every round.
+Open `dist/Eleven Heroes.app`. New career setup asks whether to generate fictional data or use database clubs. Choose **Generate fictional data** for a fresh league with 8 clubs and 160 players of varied ages and ratings, preview the clubs, then select one and play a matchweek. Back and Cancel leave the saved career intact. Use Squad to select exactly eleven starters; the Overview tactical board provides defensive, balanced and attacking approaches. Match Centre includes results and a generated goal report. League standings update after every round.
 
 ## Develop
 
@@ -21,7 +21,7 @@ The app is locally ad-hoc signed. Public distribution requires your Apple Develo
 
 ## Database
 
-`db/db.sqlite` is opened read-only and bundled unchanged. The supplied file contains the country catalog and lookup records but no clubs, so setup asks before generating a labelled fictional league with 8 clubs and 160 players. Club names use fictional templates; player assignments and ratings are randomized for each generation. No fictional data is inserted into your database.
+`db/db.sqlite` is opened read-only and bundled unchanged. The supplied file contains the country catalog and lookup records but no clubs, so setup asks before generating a labelled fictional league with 8 clubs and 160 players. Club names use fictional templates; player assignments, ages and ratings are randomized for each generation. No fictional data is inserted into your database.
 
 Use **Manage database…** in the sidebar (⇧⌘D) to search, create and edit countries, cities, championships, teams, stadiums and players. The manager opens inside the main app window with the same dark-and-lime theme, branded sidebar, rounded headings and panel styling as the main game. **Back to main page** (⌘[) returns to Overview and refreshes database data without changing your saved career. Record editors and generation dialogs stay attached to that window. The browser, record editors and generation dialogs share the colors and branding defined in `AppTheme.swift`. Add/Edit opens a compact grouped editor with aligned labels, bordered inputs, and a separate action footer. The first text field receives keyboard focus and Tab moves between fields. Create/Save validates the form; cancelling a changed draft asks whether to discard it. Create countries and cities first, then choose them in the other forms. Assign players to teams and teams to championships using the optional relationship pickers. Names, country codes, numeric ranges, dates and foreign keys are validated. The player editor has Details, Physical and Mental tabs. All 7 physical skills and 12 mental skills are editable on a 1–20 scale, alongside condition (0–100%), preferred foot and morale. New manual profiles start at 10 with 100% condition. Preferred-foot and morale options come exclusively from `player_foot` and `player_morale`; their labels and IDs are preserved. Random generation samples only existing lookup rows. Neither editor nor generator inserts lookup values, and empty lookup tables block player creation with an error. Randomize skills updates the draft only; Save writes both skill tables atomically with the player. Older profiles with missing skill rows show defaults and receive those rows when saved. Existing saved attributes are preserved when changing profile details. Birth dates are stored as YYYYMMDD; founding dates are stored as years. Changing a squad or championship assignment replaces that record's previous membership links; unchanged assignments preserve existing links.
 
@@ -35,7 +35,7 @@ Players come from `player` and `team_players`, with city names from `city`. Over
 
 ## Simulation and saves
 
-A double round-robin calendar handles both even and odd team counts. Results use Poisson goal sampling, selected-XI strength, home advantage and tactical scoring variance. Goal scorers and minutes are generated for the match report. This is an initial management simulation, without injuries, player development or a real-time match engine.
+A double round-robin calendar handles both even and odd team counts. Results use Poisson goal sampling, selected-XI strength, home advantage and tactical scoring variance. Goal scorers and minutes are generated for the match report. This is an initial management simulation, without injuries or a real-time match engine. Player ratings and values develop between seasons (see **Player development**).
 
 The current career autosaves atomically to `~/Library/Application Support/ElevenHeroes/season.json`, including roster data, selection, tactics, fixtures and results. Starting a new career offers to save a separate JSON copy before replacing the autosave. Use **Load career…** in the sidebar or **File → Load Career…** (Shift-Command-O) to resume a saved JSON career. Loading automatically backs up the current career in `~/Library/Application Support/ElevenHeroes/Careers/`; the file picker opens that folder when available. Invalid files or save failures leave the current career intact. The selected file and the football database remain unchanged.
 
@@ -53,7 +53,7 @@ CSV positions map to existing database codes: GK, DR, DL, DC, MC, MB, MA, ML, AR
 
 Database replacement is performed only when the user presses Replace all data and generate. Selecting a dataset or opening the dialog does not delete anything. Generating countries alone creates countries only; generating teams with squads creates teams, players and required places/competitions.
 
-Squad screens and team pages use a wide player table with name, position, overall rating, birth date/city, foot, morale, all physical attributes and all mental attributes. Scroll horizontally for additional columns and vertically through the squad. Headings sort the table; search matches player names and positions. The career squad retains starting-XI checkboxes and Pick best XI. Player names open profiles. Missing saved details display an em dash.
+Squad screens and team pages use a wide player table with name, position, overall rating, potential, birth date/city, foot, morale, all physical attributes and all mental attributes. Scroll horizontally for additional columns and vertically through the squad. Headings sort the table; search matches player names and positions. The career squad retains starting-XI checkboxes and Pick best XI, and marks each player's overall change from the last rollover with an arrow. Player names open profiles. Missing saved details display an em dash.
 
 The application synchronizes the 249-country catalog from countries.csv into its working database at startup, when opening database management, and after import. The universal build regenerates the bundled catalog and template via scripts/import-countries.py. Recognized ISO2 codes are normalized to ISO3; existing country IDs and custom countries are retained. Duplicate catalog matches consolidate city and championship references atomically. A database reset can remove countries, but opening database management again restores the catalog.
 
@@ -108,11 +108,27 @@ Player detail pages use a compact overview with personal information and a value
 
 Careers start in the current calendar year. After the final matchweek, **Start season [year]** begins the following year with fresh fixtures and standings. Squads, transfers, credits, lineup, tactics and transfer listings carry over; pending bids expire and weekly offers resume after playing a matchweek. Completed seasons retain their results and champion in the save, with champions shown in Overview. The transition saves atomically.
 
-Player ages appear in squad lists and player details and increase by one each season, including players outside the playable league. Initial ages use birth dates as of 1 July in the starting year; players without a birth date start at 24. Birth dates and the source database remain unchanged. Older careers without a year begin at 2026. Players retire at 41; age-based rating changes and development rules are not yet modelled.
+Player ages appear in squad lists and player details and increase by one each season, including players outside the playable league. Initial ages use birth dates as of 1 July in the starting year; players without a birth date start at 24. Birth dates and the source database remain unchanged. Older careers without a year begin at 2026. Players retire at 41. See **Player development** for how ratings change at each rollover.
 
 Click a season under **Previous seasons** to open its final league table, top scorers and top assists. New matches record goal scorers and optional assists for every league fixture (a scorer cannot assist their own goal). Rankings combine a player’s contributions across clubs; archived club names and results stay fixed. Older seasons retain their league tables but show an incomplete-records notice for missing player statistics.
 
 The season recap shows every match below the league table, grouped by matchweek, with scores, scorers and assists. New matches also save goal minutes; older goal records show an unknown minute, and fixtures without player events show a missing-records message.
+
+## Player development
+
+Every player has a stored potential ceiling. New careers assign it from the player's age, rating and identity; older careers receive one the first time they are loaded. Potential is fixed for the career, so loading a save never changes a ceiling.
+
+At each season rollover, after ages increase and before retirement:
+
+- Players aged 27 or younger grow toward their potential, fastest before 20 and slowing through their twenties. Growth never exceeds potential or 99 overall.
+- Regular starters aged 23 or younger (at least half of their club's completed matches started) gain one extra point per season. Playing time comes from the previous season's recorded starting lineups.
+- Players aged 28–30 hold their rating.
+- Players aged 31 and older decline by 1 point at 31–32, 2 at 33–34, 3 at 35–37 and 4 from 38, never below 1 overall.
+- Players aged 41 retire instead of developing.
+
+Rating changes recalculate market value on the career's original stadium-income scale (the same formula as starting values) and append an event such as `Improved · 60 → 67 overall` or `Declined · 80 → 79 overall` to the player's value history. Weekly salaries stay unchanged until the manager negotiates a renewal. Development outside the playable league applies the same age curve without playing-time bonuses.
+
+The rollover is saved as a development report for the new season and shown in Overview with your squad's risers and fallers and the league's top riser. The squad table shows each player's potential and arrow for their last change; player profiles show the same details. Development is deterministic for a given career state and does not use random numbers.
 
 ## Retirement
 

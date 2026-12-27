@@ -4,13 +4,17 @@ struct Footballer: Identifiable, Codable, Hashable {
     let id: Int
     let name: String
     let role: String
-    let rating: Int
+    var rating: Int
     var careerAge: Int? = nil
     var profile: PlayerProfile? = nil
     var marketValue: Int? = nil
     var valueHistory: [PlayerValueRecord]? = nil
     var contractEndDate: Int? = nil
     var salary: Int? = nil
+    /// Highest overall this player can grow toward; assigned once per career.
+    var potential: Int? = nil
+    /// Overall change applied at the most recent season rollover.
+    var developmentDelta: Int? = nil
     static let minimumSalary = 10
     var currentSalary: Int { max(Self.minimumSalary, salary ?? valueHistory?.last?.salary ?? Self.minimumSalary) }
     var creditsValue: Int { max(1, marketValue ?? rating) }
@@ -69,7 +73,7 @@ struct Season: Codable {
     var schemaVersion: Int? = nil
     /// Optional override for match simulation parameters. `nil` uses defaults.
     var matchParameters: MatchSimulationParameters? = nil
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
     var clubs: [Club]
     var fixtures: [Fixture]
     var selectedClub: Int
@@ -93,6 +97,7 @@ struct Season: Codable {
     var homeTicketPrice: Int { ticketPrice ?? 10 }
     var seasonYear: Int? = nil
     var completedSeasons: [CompletedSeason]? = nil
+    var developmentReport: DevelopmentReport? = nil
     var credits: Int { creditBalance ?? 10_000 }
     var finished: Bool { fixtures.allSatisfy { $0.homeGoals != nil } }
 
@@ -325,7 +330,8 @@ enum Database {
                 let firstName = availableFirstNames.removeLast()
                 let surname = surnames[Int.random(in: surnames.indices, using: &rng)]
                 return Footballer(id: player.id, name: "\(firstName) \(surname)", role: player.role,
-                           rating: Int.random(in: 50...89, using: &rng), marketValue: Int.random(in: 1...100, using: &rng))
+                           rating: Int.random(in: 50...89, using: &rng), careerAge: Int.random(in: 17...35, using: &rng),
+                           marketValue: Int.random(in: 1...100, using: &rng))
             }, teamColorPrimary: colors.0, teamColorSecondary: colors.1)
         }
     }
