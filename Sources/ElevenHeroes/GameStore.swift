@@ -174,7 +174,10 @@ enum Screen: String, CaseIterable, Identifiable {
     func toggle(_ id: Int) {
         guard let s = season else { return }
         if s.lineup.contains(id) { season?.lineup.removeAll { $0 == id } }
-        else if s.lineup.count < 11 { season?.lineup.append(id) }
+        else if s.lineup.count < 11 {
+            season?.lineup.append(id)
+            season?.substitutes.removeAll { $0 == id } // A starter is never also a substitute.
+        }
         save()
     }
     func startNextSeason(ticketPrice: Int? = nil, matchParameters: MatchSimulationParameters? = nil) {

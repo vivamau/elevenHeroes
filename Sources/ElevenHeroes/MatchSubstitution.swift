@@ -19,8 +19,15 @@ extension Fixture {
     }
 
     func availableBench(for clubID: Int) -> [Int] {
-        let used = Set((substitutions ?? []).filter { $0.clubID == clubID }.map(\.incomingID))
-        return ((clubID == home ? homeSubstitutes : awaySubstitutes) ?? []).filter { !used.contains($0) }
+        let changes = (substitutions ?? []).filter { $0.clubID == clubID }
+        let starters = Set((clubID == home ? homeLineup : awayLineup) ?? [])
+        let used = Set(changes.map(\.incomingID))
+        // Only non-starters who have not already come on may be substituted. This
+        // keeps the rules intact even when a save's bench overlaps its XI: a
+        // starter is never available to come on, and a player who has already been
+        // used — including one who was substituted off — can never return.
+        return ((clubID == home ? homeSubstitutes : awaySubstitutes) ?? [])
+            .filter { !starters.contains($0) && !used.contains($0) }
     }
 }
 
