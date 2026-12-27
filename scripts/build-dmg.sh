@@ -30,6 +30,6 @@ swift -module-cache-path "$PWD/.build/clang-cache" -e '
 import AppKit
 let icon = NSImage(contentsOfFile: CommandLine.arguments[1])!
 guard NSWorkspace.shared.setIcon(icon, forFile: CommandLine.arguments[2], options: []) else { exit(1) }
-' docs/crest.png "$work/$name.dmg"
+' docs/badge.png "$work/$name.dmg"
 ditto -c -k --sequesterRsrc "$work/$name.dmg" "$work/$name-dmg.zip"
 mv "$work/$name.dmg" "$work/$name-dmg.zip" dist/
